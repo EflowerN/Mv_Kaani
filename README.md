@@ -1,0 +1,52 @@
+# MV Kaani — Cyclone Kaani Status & Maldives Newswire
+
+Mobile-first frontend for the **Cyclone Newswire API** (`https://toxiq.xyz/app/holhi-roalhi/api/docs`), built with Vite, React, TypeScript, Tailwind CSS, IBM Plex Sans (tabular numerals), and self-hosted **Faruma** for Dhivehi.
+
+Production URL: `https://mvdevsunion.github.io/Mv_Kaani/`
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Both `npm run dev` and `npm run preview` automatically proxy `/api/*` to `https://toxiq.xyz/app/holhi-roalhi/api/*`.
+
+## Deploying to GitHub Pages
+
+This project is pre-configured for GitHub Pages (both project subpaths like `https://<user>.github.io/<repo>/` and custom domains):
+
+- `vite.config.ts` uses `base: './'` for relative asset paths.
+- Faruma `.woff2` fonts are bundled via `src/assets/fonts/` so font URLs stay relative under subpaths.
+- Hash navigation (`#overview`, `#weather`, `#news`, `#hotlines`) works without server-side rewrites.
+- `public/.nojekyll` prevents Jekyll from skipping assets.
+- `.github/workflows/deploy.yml` builds and publishes `./dist` automatically on push to `main`.
+
+### Enable Pages
+
+1. Push this repo to GitHub (`main` branch).
+2. In your repository go to **Settings → Pages → Build and deployment → Source** and select **GitHub Actions**.
+
+### Important Note on Upstream CORS
+
+`https://toxiq.xyz/app/holhi-roalhi/api` currently does not return `Access-Control-Allow-Origin` headers for third-party origins such as `*.github.io`. To fetch live data from GitHub Pages, either:
+
+1. **Enable CORS on the upstream API** (`Access-Control-Allow-Origin: *` for `GET` requests), **or**
+2. **Point `VITE_API_BASE_URL` to a lightweight CORS proxy** (for example a Cloudflare Worker) by setting a repository variable in **Settings → Secrets and variables → Actions → Variables → `VITE_API_BASE_URL`**.
+
+Example Cloudflare Worker proxy:
+
+```js
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+    const upstream = `https://toxiq.xyz/app/holhi-roalhi/api${url.pathname}${url.search}`;
+    const res = await fetch(upstream, { headers: { Accept: 'application/json' } });
+    const headers = new Headers(res.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.set('Cache-Control', 'public, max-age=30');
+    return new Response(res.body, { status: res.status, headers });
+  },
+};
+```

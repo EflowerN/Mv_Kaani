@@ -1,0 +1,607 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ChevronDown,
+  ExternalLink,
+  Eye,
+  Heart,
+  MessageCircle,
+  Repeat2,
+  Search,
+  X,
+} from 'lucide-react';
+import { api } from '../api/client';
+import type { LangMode, NewsItem, SourceStatus, TweetItem } from '../types/api';
+import {
+  formatCompactNumber,
+  formatMvtTime,
+  formatRelativeTime,
+  isThaanaText,
+} from '../utils/format';
+import { t } from '../utils/i18n';
+
+export function NewsCard({
+  item,
+  lang = 'en',
+  onInspect,
+}: {
+  item: NewsItem;
+  lang?: LangMode;
+  onInspect?: (id: string) => void;
+}) {
+  const rtl = isThaanaText(item.title, item.language);
+
+  return (
+    <article className="group surface rounded-lg hover:border-[#343c4a] transition overflow-hidden flex flex-col sm:flex-row">
+      {item.image_url && (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="sm:w-32 sm:shrink-0 aspect-[16/9] sm:aspect-auto bg-[#0c1016] overflow-hidden block"
+        >
+          <img
+            src={item.image_url}
+            alt=""
+            loading="lazy"
+            className="h-full w-full object-cover"
+            onError={(e) => {
+              (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
+            }}
+          />
+        </a>
+      )}
+      <div className="p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[#7d8590]">
+          <span className="font-medium text-[#c9d1d9] font-sans">{item.source_name}</span>
+          <span
+            dir="ltr"
+            className="num"
+            title={formatMvtTime(item.published_at, { withDate: true }) + ' MVT'}
+          >
+            {formatRelativeTime(item.published_at)}
+          </span>
+        </div>
+
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          dir={rtl ? 'rtl' : 'ltr'}
+          className={`block group-hover:text-white transition ${
+            rtl
+              ? 'font-dv text-[16px] text-[#e6e9ee] text-right'
+              : 'font-sans text-[14px] font-medium leading-snug text-[#e6e9ee] text-left'
+          }`}
+        >
+          {item.title}
+        </a>
+
+        <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#6e7681]">
+          <span dir="ltr" className="num">
+            {formatMvtTime(item.published_at, { withDate: true })} MVT
+          </span>
+          <div className="flex items-center gap-3">
+            {onInspect && (
+              <button
+                type="button"
+                onClick={() => onInspect(item.id)}
+                className="text-[#8b949e] hover:text-[#e6e9ee] transition cursor-pointer"
+              >
+                {t(lang, 'details')}
+              </button>
+            )}
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#89b4d9] hover:text-white transition"
+            >
+              {t(lang, 'read')} <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export function TweetCard({
+  tweet,
+  onOpenImage,
+}: {
+  tweet: TweetItem;
+  onOpenImage?: (url: string) => void;
+}) {
+  const rtl = isThaanaText(tweet.text, tweet.language);
+  const photos = tweet.media.filter((m) => m.url || m.thumbnail_url);
+  const fallbackImg = !photos.length && tweet.image_url ? [tweet.image_url] : [];
+  const imageUrls = [
+    ...photos.map((m) => m.url || m.thumbnail_url || '').filter(Boolean),
+    ...fallbackImg,
+  ];
+
+  const cleanText = tweet.text.replace(/https:\/\/t\.co\/\w+/g, '').trim();
+
+  return (
+    <article className="surface rounded-lg p-3.5 space-y-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <div dir="ltr" className="min-w-0 flex items-baseline gap-1.5 font-sans">
+          <span className="text-xs font-semibold text-[#f1f3f5] truncate">
+            {tweet.display_name || `@${tweet.username}`}
+          </span>
+          <span className="text-[11px] text-[#7d8590] truncate">@{tweet.username}</span>
+        </div>
+
+        <a
+          href={tweet.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          dir="ltr"
+          className="inline-flex items-center gap-1 num text-[11px] text-[#7d8590] hover:text-[#e6e9ee] shrink-0"
+          title={formatMvtTime(tweet.published_at, { withDate: true }) + ' MVT'}
+        >
+          {formatRelativeTime(tweet.published_at)}
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      </div>
+
+      <p
+        dir={rtl ? 'rtl' : 'ltr'}
+        className={`whitespace-pre-line break-words ${
+          rtl
+            ? 'font-dv text-[15px] text-[#e6e9ee] text-right'
+            : 'font-sans text-[13px] leading-relaxed text-[#d0d7de] text-left'
+        }`}
+      >
+        {cleanText || tweet.text}
+      </p>
+
+      {imageUrls.length > 0 && (
+        <div className={`grid gap-1.5 ${imageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+          {imageUrls.slice(0, 4).map((src, idx) => (
+            <button
+              key={`${src}-${idx}`}
+              type="button"
+              onClick={() => onOpenImage?.(src)}
+              className="relative overflow-hidden rounded border border-[#242933] bg-[#0c1016] block cursor-zoom-in"
+            >
+              <img
+                src={src}
+                alt="Official bulletin attachment"
+                loading="lazy"
+                className={`w-full object-cover ${imageUrls.length === 1 ? 'max-h-72' : 'h-36'}`}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div
+        dir="ltr"
+        className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#20252f] text-[11px] num text-[#7d8590]"
+      >
+        <div className="flex items-center gap-3.5">
+          {tweet.metrics?.retweets !== undefined && (
+            <span className="inline-flex items-center gap-1">
+              <Repeat2 className="h-3.5 w-3.5" />
+              {formatCompactNumber(tweet.metrics.retweets)}
+            </span>
+          )}
+          {tweet.metrics?.likes !== undefined && (
+            <span className="inline-flex items-center gap-1">
+              <Heart className="h-3.5 w-3.5" />
+              {formatCompactNumber(tweet.metrics.likes)}
+            </span>
+          )}
+          {tweet.metrics?.replies !== undefined && (
+            <span className="inline-flex items-center gap-1">
+              <MessageCircle className="h-3.5 w-3.5" />
+              {formatCompactNumber(tweet.metrics.replies)}
+            </span>
+          )}
+          {tweet.metrics?.views !== undefined && (
+            <span className="inline-flex items-center gap-1">
+              <Eye className="h-3.5 w-3.5" />
+              {formatCompactNumber(tweet.metrics.views)}
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] text-[#6e7681]">
+          {formatMvtTime(tweet.published_at, { withDate: true })}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+interface NewswireViewProps {
+  sources: SourceStatus[];
+  lang: LangMode;
+  initialSubTab?: 'news' | 'tweets';
+  onOpenImage: (url: string) => void;
+}
+
+export function NewswireView({
+  sources,
+  lang,
+  initialSubTab = 'news',
+  onOpenImage,
+}: NewswireViewProps) {
+  const [subTab, setSubTab] = useState<'news' | 'tweets'>(initialSubTab);
+  const [query, setQuery] = useState('');
+  const [debouncedQ, setDebouncedQ] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<string>('');
+  const [langFilter, setLangFilter] = useState<string>('');
+  const [includeAll, setIncludeAll] = useState<boolean>(false);
+  const [tweetHandleFilter, setTweetHandleFilter] = useState<string>('all');
+
+  const [newsItems, setNewsItems] = useState<NewsItem[]>([]);
+  const [newsCursor, setNewsCursor] = useState<string | null>(null);
+  const [loadingNews, setLoadingNews] = useState(false);
+
+  const [tweetItems, setTweetItems] = useState<TweetItem[]>([]);
+  const [tweetCursor, setTweetCursor] = useState<string | null>(null);
+  const [loadingTweets, setLoadingTweets] = useState(false);
+
+  const [error, setError] = useState<string | null>(null);
+  const [inspectedNews, setInspectedNews] = useState<NewsItem | null>(null);
+  const [inspectLoading, setInspectLoading] = useState(false);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedQ(query.trim()), 300);
+    return () => clearTimeout(id);
+  }, [query]);
+
+  const fetchNews = useCallback(
+    async (cursor: string | null, append: boolean) => {
+      setLoadingNews(true);
+      setError(null);
+      try {
+        const res = await api.getNews({
+          limit: 30,
+          cursor,
+          source: sourceFilter || null,
+          lang: langFilter || null,
+          q: debouncedQ || null,
+          all: includeAll,
+        });
+        setNewsItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        setNewsCursor(res.next_cursor ?? null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load news feed');
+      } finally {
+        setLoadingNews(false);
+      }
+    },
+    [sourceFilter, langFilter, debouncedQ, includeAll],
+  );
+
+  const fetchTweets = useCallback(
+    async (cursor: string | null, append: boolean) => {
+      setLoadingTweets(true);
+      setError(null);
+      try {
+        const res = await api.getTweets({
+          limit: 30,
+          cursor,
+          lang: langFilter || null,
+          q: debouncedQ || null,
+          all: includeAll,
+        });
+        setTweetItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        setTweetCursor(res.next_cursor ?? null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load tweets');
+      } finally {
+        setLoadingTweets(false);
+      }
+    },
+    [langFilter, debouncedQ, includeAll],
+  );
+
+  useEffect(() => {
+    if (subTab === 'news') {
+      fetchNews(null, false);
+    } else {
+      fetchTweets(null, false);
+    }
+  }, [subTab, fetchNews, fetchTweets]);
+
+  const handleInspectNews = async (newsId: string) => {
+    setInspectLoading(true);
+    try {
+      const detail = await api.getNewsItem(newsId);
+      setInspectedNews(detail);
+    } catch {
+      const local = newsItems.find((n) => n.id === newsId) ?? null;
+      setInspectedNews(local);
+    } finally {
+      setInspectLoading(false);
+    }
+  };
+
+  const newsSources = sources.filter((s) => s.source !== 'twitter');
+  const filteredTweets =
+    tweetHandleFilter === 'all'
+      ? tweetItems
+      : tweetItems.filter(
+          (tw) => tw.username.toLowerCase() === tweetHandleFilter.toLowerCase(),
+        );
+
+  return (
+    <div className="space-y-4">
+      <div className="surface rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-[#242933] px-3 sm:px-4">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSubTab('news')}
+              className={`px-3 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px ${
+                subTab === 'news'
+                  ? 'border-[#f1f3f5] text-white font-semibold'
+                  : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
+              }`}
+            >
+              {t(lang, 'newsOutlets')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('tweets')}
+              className={`px-3 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px ${
+                subTab === 'tweets'
+                  ? 'border-[#f1f3f5] text-white font-semibold'
+                  : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
+              }`}
+            >
+              {t(lang, 'officialX')} (@NDMAmv · @MetMaldives)
+            </button>
+          </div>
+        </div>
+
+        <div className="p-3.5 sm:p-4 space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="relative sm:col-span-6">
+              <Search className="h-3.5 w-3.5 text-[#6e7681] absolute start-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  subTab === 'news' ? t(lang, 'searchNews') : t(lang, 'searchTweets')
+                }
+                className="w-full rounded border border-[#242933] bg-[#0f1217] ps-8 pe-8 py-2 text-xs text-[#e6e9ee] placeholder:text-[#6e7681] focus:border-[#58a6ff] focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#6e7681] hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {subTab === 'news' ? (
+              <select
+                aria-label="Filter by news outlet"
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                className="sm:col-span-3 rounded border border-[#242933] bg-[#0f1217] px-2.5 py-2 text-xs text-[#d0d7de] focus:border-[#58a6ff] focus:outline-none"
+              >
+                <option value="">
+                  {t(lang, 'allOutlets')} ({newsSources.length})
+                </option>
+                {newsSources.map((s) => (
+                  <option key={s.source} value={s.source}>
+                    {s.source_name} ({s.items})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                aria-label="Filter by X account"
+                value={tweetHandleFilter}
+                onChange={(e) => setTweetHandleFilter(e.target.value)}
+                className="sm:col-span-3 rounded border border-[#242933] bg-[#0f1217] px-2.5 py-2 text-xs text-[#d0d7de] focus:border-[#58a6ff] focus:outline-none"
+              >
+                <option value="all">{t(lang, 'allAccounts')}</option>
+                <option value="NDMAmv">@NDMAmv</option>
+                <option value="MetMaldives">@MetMaldives</option>
+              </select>
+            )}
+
+            <select
+              aria-label="Filter by language"
+              value={langFilter}
+              onChange={(e) => setLangFilter(e.target.value)}
+              className="sm:col-span-3 rounded border border-[#242933] bg-[#0f1217] px-2.5 py-2 text-xs text-[#d0d7de] focus:border-[#58a6ff] focus:outline-none"
+            >
+              <option value="">{t(lang, 'allLanguages')}</option>
+              <option value="en">English</option>
+              <option value="dv">ދިވެހި</option>
+            </select>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-[#8b949e] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={includeAll}
+              onChange={(e) => setIncludeAll(e.target.checked)}
+              className="accent-[#58a6ff]"
+            />
+            {t(lang, 'includeArchive')}
+          </label>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-lg border border-[#d94848]/40 bg-[#1c1315] p-3 text-xs text-[#f28b8b]">
+          {error}
+        </div>
+      )}
+
+      {subTab === 'news' ? (
+        <div className="space-y-3">
+          {loadingNews && newsItems.length === 0 ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-28 rounded-lg bg-[#13161b] border border-[#242933] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : newsItems.length === 0 ? (
+            <div className="surface rounded-lg p-8 text-center text-xs text-[#7d8590]">
+              {t(lang, 'noNewsMatch')}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {newsItems.map((item) => (
+                <NewsCard
+                  key={item.id}
+                  item={item}
+                  lang={lang}
+                  onInspect={handleInspectNews}
+                />
+              ))}
+            </div>
+          )}
+
+          {newsCursor && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingNews}
+                onClick={() => fetchNews(newsCursor, true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#2a313e] bg-[#13161b] px-4 py-2 text-xs font-medium text-[#d0d7de] hover:border-[#4b5563] hover:text-white disabled:opacity-50 transition cursor-pointer"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+                {loadingNews ? t(lang, 'loading') : t(lang, 'loadOlderNews')}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {loadingTweets && tweetItems.length === 0 ? (
+            <div className="space-y-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-36 rounded-lg bg-[#13161b] border border-[#242933] animate-pulse"
+                />
+              ))}
+            </div>
+          ) : filteredTweets.length === 0 ? (
+            <div className="surface rounded-lg p-8 text-center text-xs text-[#7d8590]">
+              {t(lang, 'noTweetsMatch')}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {filteredTweets.map((tweet) => (
+                <TweetCard key={tweet.id} tweet={tweet} onOpenImage={onOpenImage} />
+              ))}
+            </div>
+          )}
+
+          {tweetCursor && (
+            <div className="flex justify-center pt-1">
+              <button
+                type="button"
+                disabled={loadingTweets}
+                onClick={() => fetchTweets(tweetCursor, true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#2a313e] bg-[#13161b] px-4 py-2 text-xs font-medium text-[#d0d7de] hover:border-[#4b5563] hover:text-white disabled:opacity-50 transition cursor-pointer"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+                {loadingTweets ? t(lang, 'loading') : t(lang, 'loadOlderTweets')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Article Details Modal */}
+      {(inspectedNews || inspectLoading) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setInspectedNews(null)}
+        >
+          <div
+            className="surface w-full max-w-lg rounded-lg overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#242933] px-4 py-3">
+              <span className="text-xs font-medium text-[#9aa4b2] font-sans">
+                {inspectedNews?.source_name || t(lang, 'details')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setInspectedNews(null)}
+                className="rounded p-1 text-[#7d8590] hover:bg-[#1f242e] hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {inspectLoading && !inspectedNews ? (
+              <div className="p-8 text-center text-xs text-[#7d8590]">
+                {t(lang, 'loading')}
+              </div>
+            ) : (
+              inspectedNews && (
+                <div className="p-4 space-y-4">
+                  {inspectedNews.image_url && (
+                    <img
+                      src={inspectedNews.image_url}
+                      alt=""
+                      className="w-full max-h-56 object-cover rounded border border-[#242933]"
+                    />
+                  )}
+                  <h3
+                    dir={isThaanaText(inspectedNews.title, inspectedNews.language) ? 'rtl' : 'ltr'}
+                    className={
+                      isThaanaText(inspectedNews.title, inspectedNews.language)
+                        ? 'font-dv text-xl text-[#f1f3f5] text-right'
+                        : 'font-sans text-base font-semibold text-[#f1f3f5] text-left'
+                    }
+                  >
+                    {inspectedNews.title}
+                  </h3>
+                  <dl className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded overflow-hidden text-xs">
+                    <div className="bg-[#0f1217] p-2.5">
+                      <dt className="text-[#7d8590]">{t(lang, 'outlet')}</dt>
+                      <dd className="text-[#e6e9ee] mt-0.5 font-sans">
+                        {inspectedNews.source_name}
+                      </dd>
+                    </div>
+                    <div className="bg-[#0f1217] p-2.5">
+                      <dt className="text-[#7d8590]">{t(lang, 'published')}</dt>
+                      <dd dir="ltr" className="num text-[#e6e9ee] mt-0.5 text-start">
+                        {formatMvtTime(inspectedNews.published_at, { withDate: true })} MVT
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="flex justify-end">
+                    <a
+                      href={inspectedNews.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded bg-[#f1f3f5] px-3.5 py-2 text-xs font-semibold text-[#0d0f12] hover:bg-white transition"
+                    >
+                      {t(lang, 'openOriginal')} <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
