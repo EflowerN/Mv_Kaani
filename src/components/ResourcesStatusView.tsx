@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Phone } from 'lucide-react';
+import { Check, Copy, ExternalLink, Phone, Send } from 'lucide-react';
 import type { Hotline, LangMode, Sim, SourceStatus } from '../types/api';
 import { t } from '../utils/i18n';
 
@@ -135,6 +135,29 @@ export function ResourcesStatusView({
           <p className="text-xs text-[#7d8590]">{t(lang, 'trackersSubtitle')}</p>
         </div>
         <div className="divide-y divide-[#1f242e]">
+          <a
+            href="https://t.me/mvkaani"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-start justify-between gap-4 px-4 py-3.5 sm:px-5 hover:bg-[#171b22] transition group"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2">
+                <Send className="h-3.5 w-3.5 text-[#58a6ff] shrink-0" />
+                <h3 className="text-sm font-medium text-[#f1f3f5] group-hover:text-white">
+                  {t(lang, 'telegramChannel')}
+                </h3>
+                <span dir="ltr" className="text-[11px] text-[#7d8590] font-sans">
+                  t.me/mvkaani
+                </span>
+              </div>
+              <p className="text-xs text-[#8b949e] leading-relaxed">
+                {t(lang, 'telegramDesc')}
+              </p>
+            </div>
+            <ExternalLink className="h-4 w-4 text-[#6e7681] group-hover:text-[#d0d7de] shrink-0 mt-0.5" />
+          </a>
+
           {sims.map((sim) => (
             <a
               key={sim.id}

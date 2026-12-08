@@ -6,6 +6,7 @@ import {
   Newspaper,
   PhoneCall,
   RefreshCw,
+  Send,
   X,
 } from 'lucide-react';
 import { api } from './api/client';
@@ -243,6 +244,20 @@ export default function App() {
                 ދިވެހި
               </button>
             </div>
+
+            {/* Telegram Channel Link */}
+            <a
+              href="https://t.me/mvkaani"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded border border-[#242933] bg-[#13161b] px-2 py-1 text-xs text-[#9aa4b2] hover:border-[#343c4a] hover:text-white transition"
+              title="MV Kaani Telegram — t.me/mvkaani"
+            >
+              <Send className="h-3.5 w-3.5 text-[#58a6ff]" />
+              <span dir="ltr" className="hidden sm:inline font-sans">
+                t.me/mvkaani
+              </span>
+            </a>
 
             {/* Quick 115 Emergency Button */}
             <button

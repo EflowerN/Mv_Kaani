@@ -105,6 +105,8 @@ const EN = {
   localRainfall: '24-Hour Rainfall',
   nearestAirport: 'Nearest Airport Aviation',
   noLocalRainfall: 'No 24h rainfall gauge for this atoll.',
+  telegramChannel: 'MV Kaani Telegram',
+  telegramDesc: 'Instant cyclone alerts and live updates on Telegram (t.me/mvkaani).',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -212,6 +214,8 @@ const DV: Record<keyof typeof EN, string> = {
   localRainfall: '24 ގަޑިއިރުގެ ވާރޭ',
   nearestAirport: 'އެންމެ ކައިރި އެއަރޕޯޓް',
   noLocalRainfall: 'މި ސަރަޙައްދުގެ ވާރޭގެ ރެކޯޑެއް ނެތް.',
+  telegramChannel: 'އެމްވީ ކާނި ޓެލެގްރާމް',
+  telegramDesc: 'ތޫފާނުގެ އެންމެ ފަހުގެ ޚަބަރާއި އެލާޓްތައް ޓެލެގްރާމް މެދުވެރިކޮށް (t.me/mvkaani).',
 };
 
 export type CopyKey = keyof typeof EN;

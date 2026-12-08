@@ -105,6 +105,48 @@ export function NewsCard({
   );
 }
 
+interface TextSegment {
+  text: string;
+  isDv: boolean;
+}
+
+// Split bilingual tweet text into clean paragraphs, separating Thaana (Faruma RTL)
+// and English (IBM Plex Sans LTR) so mixed tweets never render English in Faruma.
+function splitTweetParagraphs(raw: string): TextSegment[] {
+  const paragraphs = raw.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const segments: TextSegment[] = [];
+
+  for (const para of paragraphs) {
+    const lines = para.split('\n');
+    let currentLines: string[] = [];
+    let currentDv: boolean | null = null;
+
+    for (const line of lines) {
+      const hasThaana = /[\u0780-\u07BF]/.test(line);
+      const hasLatin = /[A-Za-z]/.test(line);
+      // Neutral lines (dates, numbers, emojis) inherit the active paragraph script
+      const lineDv: boolean | null = hasThaana ? true : hasLatin ? false : null;
+
+      if (currentDv === null) {
+        currentDv = lineDv ?? false;
+        currentLines.push(line);
+      } else if (lineDv === null || lineDv === currentDv) {
+        currentLines.push(line);
+      } else {
+        segments.push({ text: currentLines.join('\n'), isDv: currentDv });
+        currentLines = [line];
+        currentDv = lineDv;
+      }
+    }
+
+    if (currentLines.length > 0) {
+      segments.push({ text: currentLines.join('\n'), isDv: currentDv ?? false });
+    }
+  }
+
+  return segments;
+}
+
 export function TweetCard({
   tweet,
   onOpenImage,
@@ -112,7 +154,6 @@ export function TweetCard({
   tweet: TweetItem;
   onOpenImage?: (url: string) => void;
 }) {
-  const rtl = isThaanaText(tweet.text, tweet.language);
   const photos = tweet.media.filter((m) => m.url || m.thumbnail_url);
   const fallbackImg = !photos.length && tweet.image_url ? [tweet.image_url] : [];
   const imageUrls = [
@@ -121,6 +162,7 @@ export function TweetCard({
   ];
 
   const cleanText = tweet.text.replace(/https:\/\/t\.co\/\w+/g, '').trim();
+  const segments = splitTweetParagraphs(cleanText || tweet.text);
 
   return (
     <article className="surface rounded-lg p-3.5 space-y-2.5">
@@ -145,16 +187,21 @@ export function TweetCard({
         </a>
       </div>
 
-      <p
-        dir={rtl ? 'rtl' : 'ltr'}
-        className={`whitespace-pre-line break-words ${
-          rtl
-            ? 'font-dv text-[15px] text-[#e6e9ee] text-right'
-            : 'font-sans text-[13px] leading-relaxed text-[#d0d7de] text-left'
-        }`}
-      >
-        {cleanText || tweet.text}
-      </p>
+      <div className="space-y-2">
+        {segments.map((seg, idx) => (
+          <p
+            key={idx}
+            dir={seg.isDv ? 'rtl' : 'ltr'}
+            className={`whitespace-pre-line break-words ${
+              seg.isDv
+                ? 'font-dv text-[15px] text-[#e6e9ee] text-right'
+                : 'font-sans text-[13px] leading-relaxed text-[#d0d7de] text-left'
+            }`}
+          >
+            {seg.text}
+          </p>
+        ))}
+      </div>
 
       {imageUrls.length > 0 && (
         <div className={`grid gap-1.5 ${imageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
