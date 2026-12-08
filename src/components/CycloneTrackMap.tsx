@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import maplibregl from 'maplibre-gl';
-import type { StyleSpecification } from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
 import { ExternalLink, LocateFixed } from 'lucide-react';
 import type { KaaniPoint, KaaniResponse, KaaniTrackPoint, LangMode } from '../types/api';
 import {
@@ -148,7 +148,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
       if (!styleLoadedRef.current) return;
 
       const coneRing = buildConeRing(track);
-      const coneGeoJson: GeoJSON.FeatureCollection = {
+      const coneGeoJson: GeoJSONSourceSpecification['data'] = {
         type: 'FeatureCollection',
         features:
           coneRing.length >= 4
@@ -162,7 +162,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
             : [],
       };
 
-      const circlesGeoJson: GeoJSON.FeatureCollection = {
+      const circlesGeoJson: GeoJSONSourceSpecification['data'] = {
         type: 'FeatureCollection',
         features: track.map((pt) => ({
           type: 'Feature',
@@ -174,7 +174,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
         })),
       };
 
-      const trackGeoJson: GeoJSON.FeatureCollection = {
+      const trackGeoJson: GeoJSONSourceSpecification['data'] = {
         type: 'FeatureCollection',
         features:
           track.length >= 2
@@ -191,7 +191,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
             : [],
       };
 
-      const sightlineGeoJson: GeoJSON.FeatureCollection = {
+      const sightlineGeoJson: GeoJSONSourceSpecification['data'] = {
         type: 'FeatureCollection',
         features: activeTrackPoint
           ? [
@@ -210,10 +210,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
           : [],
       };
 
-      const upsertSource = (id: string, data: GeoJSON.FeatureCollection) => {
+      const upsertSource = (id: string, data: GeoJSONSourceSpecification['data']) => {
         const existing = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
         if (existing) {
-          existing.setData(data);
+          existing.setData(data as Parameters<maplibregl.GeoJSONSource['setData']>[0]);
         } else {
           map.addSource(id, { type: 'geojson', data });
         }
