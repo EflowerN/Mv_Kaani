@@ -4,6 +4,7 @@ import type { ErrorInfo, ReactNode } from 'react';
 interface ErrorBoundaryProps {
   children: ReactNode;
   fallbackTitle?: string;
+  fallback?: ReactNode;
 }
 
 interface ErrorBoundaryState {
@@ -23,6 +24,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render() {
     if (this.state.error) {
+      if (this.props.fallback !== undefined) {
+        return this.props.fallback;
+      }
       return (
         <div className="surface rounded-lg p-5 space-y-3 text-xs">
           <div className="text-sm font-semibold text-[#f1f3f5]">
