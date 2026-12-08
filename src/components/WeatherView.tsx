@@ -12,15 +12,19 @@ import type {
   MetMarine,
   MetResponse,
   RainfallStation,
+  SpeedUnit,
   TideStation,
 } from '../types/api';
 import {
   ICAO_NAMES,
+  convertTextUnits,
   degToCompass,
   formatMvtTime,
   formatNumber,
   formatShortDate,
+  formatSpeed,
   haversineKm,
+  speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
 import { AlertsBanner } from './AlertsBanner';
@@ -30,6 +34,7 @@ interface WeatherViewProps {
   kaani: KaaniResponse | null;
   met: MetResponse | null;
   lang: LangMode;
+  speedUnit: SpeedUnit;
 }
 
 interface UnifiedIsland {
@@ -240,7 +245,7 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
   );
 }
 
-export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
+export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
   const [forecastList, setForecastList] = useState<MetForecastResponse[]>([]);
   const [selectedIslandId, setSelectedIslandId] = useState<string>('K.Male');
   const [aviationData, setAviationData] = useState<MetAviation | null>(met?.aviation ?? null);
@@ -485,7 +490,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 </span>
                 {wind !== undefined && wind !== null ? (
                   <span dir="ltr" className="num text-[11px] text-[#7d8590]">
-                    {Math.round(wind)} mph
+                    {formatSpeed(wind, speedUnit, 0)} {speedUnitLabel(speedUnit)}
                   </span>
                 ) : temp !== undefined ? (
                   <span dir="ltr" className="num text-[11px] text-[#7d8590]">
@@ -562,14 +567,17 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                     </div>
                     <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
                       <span dir="ltr" className="num">
-                        {formatNumber(scopedKaani.point.current.wind_speed_mph)}{' '}
-                        <span className="text-xs font-normal text-[#7d8590]">mph</span>
+                        {formatSpeed(scopedKaani.point.current.wind_speed_mph, speedUnit)}{' '}
+                        <span className="text-xs font-normal text-[#7d8590]">
+                          {speedUnitLabel(speedUnit)}
+                        </span>
                       </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#eb9559]">
                       <span>{t(lang, 'gust')}</span>
                       <span dir="ltr" className="inline-flex items-center gap-1 num">
-                        {formatNumber(scopedKaani.point.current.wind_gust_mph)} mph ·
+                        {formatSpeed(scopedKaani.point.current.wind_gust_mph, speedUnit)}{' '}
+                        {speedUnitLabel(speedUnit)} ·
                         <WindArrow
                           deg={scopedKaani.point.current.wind_direction_deg}
                           className="h-3 w-3 text-[#89b4d9]"
@@ -663,8 +671,11 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       >
                         <div className="text-[11px] font-medium text-[#e6e9ee]">
                           <span dir="ltr" className="num">
-                            {Math.round(g)}
-                            <span className="hidden sm:inline text-[10px] text-[#7d8590]"> mph</span>
+                            {formatSpeed(g, speedUnit, 0)}
+                            <span className="hidden sm:inline text-[10px] text-[#7d8590]">
+                              {' '}
+                              {speedUnitLabel(speedUnit)}
+                            </span>
                           </span>
                         </div>
                         <div className="w-full h-12 flex items-end justify-center">
@@ -721,7 +732,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       </div>
                       <div className="text-[11px] text-[#8b949e]">
                         <span dir="ltr" className="inline-flex items-center gap-1 num">
-                          {formatNumber(h.wind_speed, 1)}
+                          {formatSpeed(h.wind_speed, speedUnit, 1)}
                           <WindArrow
                             deg={h.wind_direction}
                             className="h-2.5 w-2.5 text-[#89b4d9]"
@@ -771,7 +782,12 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                         <span className="text-[#e6e9ee]">
                           {formatNumber(d.temp_min, 0)}° / {formatNumber(d.temp_max, 0)}°
                         </span>
-                        <span className="text-[#eb9559]">{formatNumber(d.wind_max, 1)}</span>
+                        <span className="text-[#eb9559]">
+                          {formatSpeed(d.wind_max, speedUnit, 1)}{' '}
+                          <span className="text-[10px] text-[#7d8590]">
+                            {speedUnitLabel(speedUnit)}
+                          </span>
+                        </span>
                         <span className="text-[#89b4d9] min-w-[54px] text-right">
                           {formatNumber(d.rain, 1)} mm
                         </span>
@@ -845,7 +861,9 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       </div>
                       <div>
                         <dt className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</dt>
-                        <dd className="text-[#d0d7de] mt-0.5">{wind || '—'}</dd>
+                        <dd className="text-[#d0d7de] mt-0.5">
+                          {wind ? convertTextUnits(wind, speedUnit) : '—'}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-[11px] text-[#7d8590]">{t(lang, 'seaState')}</dt>

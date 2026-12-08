@@ -1,11 +1,12 @@
 import { memo, useMemo } from 'react';
-import type { KaaniStorm, LangMode } from '../types/api';
-import { severityColor } from '../utils/format';
+import type { KaaniStorm, LangMode, SpeedUnit } from '../types/api';
+import { convertTextUnits, severityColor } from '../utils/format';
 import { t } from '../utils/i18n';
 
 interface SeverityTimelineProps {
   storm: KaaniStorm | null;
   lang: LangMode;
+  speedUnit: SpeedUnit;
   selectedDay: number | null;
   onSelectDay: (day: number) => void;
 }
@@ -13,6 +14,7 @@ interface SeverityTimelineProps {
 export const SeverityTimeline = memo(function SeverityTimeline({
   storm,
   lang,
+  speedUnit,
   selectedDay,
   onSelectDay,
 }: SeverityTimelineProps) {
@@ -262,7 +264,10 @@ export const SeverityTimeline = memo(function SeverityTimeline({
                           : 'text-[11px] text-[#9aa4b2] group-hover:text-[#d0d7de]'
                       }`}
                     >
-                      {isRtl ? item.label_dv || item.label_en : item.label_en}
+                      {convertTextUnits(
+                        isRtl ? item.label_dv || item.label_en : item.label_en,
+                        speedUnit,
+                      )}
                     </p>
                   </button>
                 );
@@ -331,7 +336,10 @@ export const SeverityTimeline = memo(function SeverityTimeline({
                         : 'text-xs text-[#adb6c2]'
                     }`}
                   >
-                    {isRtl ? item.label_dv || item.label_en : item.label_en}
+                    {convertTextUnits(
+                      isRtl ? item.label_dv || item.label_en : item.label_en,
+                      speedUnit,
+                    )}
                   </p>
                 </button>
               </li>
@@ -353,11 +361,14 @@ export const SeverityTimeline = memo(function SeverityTimeline({
                 : 'text-[#d0d7de]'
             }
           >
-            {isRtl
-              ? storm.day_notes[String(activeItem.day)].dv ||
-                storm.day_notes[String(activeItem.day)].en
-              : storm.day_notes[String(activeItem.day)].en ||
-                storm.day_notes[String(activeItem.day)].dv}
+            {convertTextUnits(
+              isRtl
+                ? storm.day_notes[String(activeItem.day)].dv ||
+                    storm.day_notes[String(activeItem.day)].en
+                : storm.day_notes[String(activeItem.day)].en ||
+                    storm.day_notes[String(activeItem.day)].dv,
+              speedUnit,
+            )}
           </p>
         </div>
       )}

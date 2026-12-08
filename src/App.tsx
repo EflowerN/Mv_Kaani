@@ -12,6 +12,7 @@ import {
 import { api } from './api/client';
 import { AlertsBanner } from './components/AlertsBanner';
 import { CycloneTrackMap } from './components/CycloneTrackMap';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { HotlinesModal } from './components/HotlinesModal';
 import { NewsCard, NewswireView, TweetCard } from './components/NewswireView';
 import { ResourcesStatusView } from './components/ResourcesStatusView';
@@ -27,6 +28,7 @@ import type {
   NewsItem,
   Sim,
   SourceStatus,
+  SpeedUnit,
   TweetItem,
   VolunteerItem,
 } from './types/api';
@@ -49,8 +51,20 @@ export default function App() {
   const [tab, setTab] = useState<TabId>(getInitialTab);
   const [newswireSubTab, setNewswireSubTab] = useState<'news' | 'tweets'>('news');
   const [lang, setLang] = useState<LangMode>(() => {
-    const saved = localStorage.getItem('mv-kaani-lang');
-    return saved === 'dv' ? 'dv' : 'en';
+    try {
+      const saved = localStorage.getItem('mv-kaani-lang');
+      return saved === 'dv' ? 'dv' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const [speedUnit, setSpeedUnit] = useState<SpeedUnit>(() => {
+    try {
+      const saved = localStorage.getItem('mv-kaani-unit');
+      return saved === 'mph' ? 'mph' : 'kmph';
+    } catch {
+      return 'kmph';
+    }
   });
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [hotlinesOpen, setHotlinesOpen] = useState(false);
@@ -101,10 +115,22 @@ export default function App() {
 
   // Sync document dir="rtl"/"ltr" and lang="dv"/"en"
   useEffect(() => {
-    localStorage.setItem('mv-kaani-lang', lang);
+    try {
+      localStorage.setItem('mv-kaani-lang', lang);
+    } catch {
+      // ignore storage restrictions in iOS private browsing / WebViews
+    }
     document.documentElement.dir = lang === 'dv' ? 'rtl' : 'ltr';
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mv-kaani-unit', speedUnit);
+    } catch {
+      // ignore storage restrictions
+    }
+  }, [speedUnit]);
 
   // Support native browser Back / Forward navigation and hash changes
   useEffect(() => {
@@ -268,11 +294,11 @@ export default function App() {
 
           <div className="flex items-center gap-1.5">
             {/* Segmented EN / Faruma DV Switch */}
-            <div dir="ltr" className="flex items-center rounded border border-[#242933] bg-[#13161b] p-0.5 text-xs">
+            <div dir="ltr" className="flex items-center rounded border border-[#242933] bg-[#13161b] p-0.5 text-[11px] sm:text-xs">
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`px-2 py-0.5 rounded-sm font-sans transition cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-sm font-sans transition cursor-pointer ${
                   lang === 'en' ? 'bg-[#222834] text-white font-medium' : 'text-[#8b949e]'
                 }`}
               >
@@ -281,11 +307,38 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setLang('dv')}
-                className={`px-2 py-0.5 rounded-sm transition cursor-pointer font-dv text-xs leading-tight ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-sm transition cursor-pointer font-dv text-[11px] sm:text-xs leading-tight ${
                   lang === 'dv' ? 'bg-[#222834] text-white' : 'text-[#8b949e]'
                 }`}
               >
                 ދިވެހި
+              </button>
+            </div>
+
+            {/* Segmented kmph / mph Switch */}
+            <div
+              dir="ltr"
+              role="group"
+              aria-label="Wind speed units"
+              className="flex items-center rounded border border-[#242933] bg-[#13161b] p-0.5 text-[11px] sm:text-xs font-sans"
+            >
+              <button
+                type="button"
+                onClick={() => setSpeedUnit('kmph')}
+                className={`px-1.5 sm:px-2 py-0.5 rounded-sm transition cursor-pointer ${
+                  speedUnit === 'kmph' ? 'bg-[#222834] text-white font-medium' : 'text-[#8b949e]'
+                }`}
+              >
+                kmph
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpeedUnit('mph')}
+                className={`px-1.5 sm:px-2 py-0.5 rounded-sm transition cursor-pointer ${
+                  speedUnit === 'mph' ? 'bg-[#222834] text-white font-medium' : 'text-[#8b949e]'
+                }`}
+              >
+                mph
               </button>
             </div>
 
@@ -364,16 +417,20 @@ export default function App() {
                   onViewAll={() => switchTab('services', 'volunteers-section')}
                 />
 
-                <CycloneTrackMap
-                  kaani={kaani}
-                  lang={lang}
-                  selectedDay={selectedDay}
-                  onSelectDay={setSelectedDay}
-                />
+                <ErrorBoundary fallbackTitle="Map temporarily unavailable">
+                  <CycloneTrackMap
+                    kaani={kaani}
+                    lang={lang}
+                    speedUnit={speedUnit}
+                    selectedDay={selectedDay}
+                    onSelectDay={setSelectedDay}
+                  />
+                </ErrorBoundary>
 
                 <SeverityTimeline
                   storm={kaani?.storm ?? null}
                   lang={lang}
+                  speedUnit={speedUnit}
                   selectedDay={selectedDay}
                   onSelectDay={setSelectedDay}
                 />
@@ -518,7 +575,9 @@ export default function App() {
               </div>
             )}
 
-            {tab === 'weather' && <WeatherView kaani={kaani} met={met} lang={lang} />}
+            {tab === 'weather' && (
+              <WeatherView kaani={kaani} met={met} lang={lang} speedUnit={speedUnit} />
+            )}
 
             {tab === 'news' && (
               <NewswireView

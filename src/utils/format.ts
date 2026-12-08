@@ -1,6 +1,60 @@
-import type { AlertLevel } from '../types/api';
+import type { AlertLevel, SpeedUnit } from '../types/api';
 
 const MVT_TIMEZONE = 'Indian/Maldives';
+const MPH_TO_KMPH = 1.609344;
+
+export function convertSpeed(mph: number | null | undefined, unit: SpeedUnit): number | null {
+  if (mph === null || mph === undefined || Number.isNaN(mph)) return null;
+  return unit === 'kmph' ? mph * MPH_TO_KMPH : mph;
+}
+
+export function formatSpeed(
+  mph: number | null | undefined,
+  unit: SpeedUnit,
+  decimals = 1,
+): string {
+  const val = convertSpeed(mph, unit);
+  if (val === null) return '—';
+  return decimals === 0 ? String(Math.round(val)) : formatNumber(val, decimals);
+}
+
+export function speedUnitLabel(unit: SpeedUnit): string {
+  return unit === 'kmph' ? 'km/h' : 'mph';
+}
+
+/**
+ * Converts inline mph / miles mentions in API prose (e.g. "31–37 mph", "5 – 15 miles per hour",
+ * "603 miles") into km/h or km when kmph mode is selected.
+ */
+export function convertTextUnits(
+  text: string | null | undefined,
+  unit: SpeedUnit,
+): string {
+  if (!text) return '';
+  if (unit === 'mph') return text;
+
+  const toKmh = (v: string) => String(Math.round(parseFloat(v) * MPH_TO_KMPH));
+
+  return text
+    .replace(
+      /(\d+(?:\.\d+)?)\s*([–-])\s*(\d+(?:\.\d+)?)\s*(?:mph|miles per hour)\b/gi,
+      (_, a: string, dash: string, b: string) => `${toKmh(a)}${dash}${toKmh(b)} km/h`,
+    )
+    .replace(
+      /(\d+(?:\.\d+)?)\s*(?:mph|miles per hour)\b/gi,
+      (_, a: string) => `${toKmh(a)} km/h`,
+    )
+    .replace(
+      /(\bgusting\s+)(\d+(?:\.\d+)?)\b(?!\s*(?:mph|km\/h|kmph|knots|kt))/gi,
+      (_, prefix: string, a: string) => `${prefix}${toKmh(a)}`,
+    )
+    .replace(
+      /(ވިލާގަނޑުގައި\s+)(\d+(?:\.\d+)?)\b/g,
+      (_, prefix: string, a: string) => `${prefix}${toKmh(a)}`,
+    )
+    .replace(/(\d+(?:\.\d+)?)\s*miles\b/gi, (_, a: string) => `${toKmh(a)} km`)
+    .replace(/(\d+(?:\.\d+)?)\s*މޭލު/g, (_, a: string) => `${toKmh(a)} ކމ`);
+}
 
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -44,12 +98,16 @@ export function formatShortDate(dateStr: string | null | undefined): string {
   if (!dateStr) return '—';
   const d = new Date(dateStr.length === 10 ? `${dateStr}T00:00:00+05:00` : dateStr);
   if (Number.isNaN(d.getTime())) return dateStr;
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: MVT_TIMEZONE,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  }).format(d);
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: MVT_TIMEZONE,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    }).format(d);
+  } catch {
+    return d.toDateString();
+  }
 }
 
 export function formatNumber(n: number | null | undefined, decimals = 1): string {

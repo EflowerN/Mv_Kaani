@@ -7,6 +7,10 @@ const API_TARGET = 'https://toxiq.xyz/app/holhi-roalhi/api';
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
+  build: {
+    target: ['es2020', 'safari15'],
+    cssTarget: 'safari15',
+  },
   server: {
     port: 5173,
     proxy: {

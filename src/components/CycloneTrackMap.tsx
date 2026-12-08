@@ -3,28 +3,46 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { ExternalLink, LocateFixed } from 'lucide-react';
-import type { KaaniPoint, KaaniResponse, KaaniTrackPoint, LangMode } from '../types/api';
+import type { KaaniPoint, KaaniResponse, KaaniTrackPoint, LangMode, SpeedUnit } from '../types/api';
 import {
+  convertTextUnits,
   degToCompass,
   formatMvtTime,
   formatNumber,
   formatShortDate,
+  formatSpeed,
   haversineKm,
   severityColor,
+  speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
+import { FallbackTrackSvg } from './FallbackTrackSvg';
 import { WindArrow } from './WindArrow';
+
+function supportsWebGL2(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2');
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
 
 interface CycloneTrackMapProps {
   kaani: KaaniResponse | null;
   lang: LangMode;
+  speedUnit: SpeedUnit;
   selectedDay: number | null;
   onSelectDay: (day: number) => void;
 }
 
 // Vite pre-bundles maplibre-gl, which breaks its default import.meta.url-relative
 // worker lookup; without a worker, GeoJSON sources never load and no overlays draw.
+// Keep workerCount at 1 (MapLibre defaults to up to 3 on Safari, which can hit
+// iOS WebKit's memory watchdog alongside WebGL2 + satellite tiles).
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
+maplibregl.setWorkerCount(1);
 
 const MALE_LAT = 4.175;
 const MALE_LON = 73.509;
@@ -241,10 +259,12 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
 export const CycloneTrackMap = memo(function CycloneTrackMap({
   kaani,
   lang,
+  speedUnit,
   selectedDay,
   onSelectDay,
 }: CycloneTrackMapProps) {
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
+  const [useFallbackMap, setUseFallbackMap] = useState<boolean>(() => !supportsWebGL2());
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -427,12 +447,13 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
         if (!isMale && !isActive) continue;
 
         const wind = st.current?.wind_speed_mph;
+        const unitLbl = speedUnitLabel(speedUnit);
         const root = document.createElement('div');
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.textContent =
           wind !== null && wind !== undefined
-            ? `${st.name} · ${Math.round(wind)} mph`
+            ? `${st.name} · ${formatSpeed(wind, speedUnit, 0)} ${unitLbl}`
             : st.name;
         pill.style.cssText =
           'display:block;white-space:nowrap;background:rgba(13,15,18,0.92);border:1px solid rgba(255,255,255,0.28);color:#f1f5f9;font-family:IBM Plex Sans,sans-serif;font-variant-numeric:tabular-nums;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;cursor:pointer;margin-right:12px;';
@@ -476,34 +497,56 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
         markersRef.current.push(marker);
       }
     },
-    [kaani?.points, track, activeDay, activeStation],
+    [kaani?.points, track, activeDay, activeStation, speedUnit],
   );
+
+  const syncMarkersRef = useRef(syncMarkers);
+  syncMarkersRef.current = syncMarkers;
 
   // 1. Initialize MapLibre GL map with all GeoJSON sources & layers baked right into the style
   useEffect(() => {
     const container = mapContainerRef.current;
-    if (!container || mapRef.current) return;
+    if (useFallbackMap || !container || mapRef.current) return;
 
-    const map = new maplibregl.Map({
-      container,
-      style: buildSatelliteStyle(overlaysRef.current),
-      center: [77.2, 2.8],
-      zoom: 4.6,
-      minZoom: 3,
-      maxZoom: 14,
-      interactive: true,
-      scrollZoom: true,
-      dragPan: true,
-      touchZoomRotate: true,
-      doubleClickZoom: true,
-      attributionControl: { compact: true },
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container,
+        style: buildSatelliteStyle(overlaysRef.current),
+        center: [77.2, 2.8],
+        zoom: 4.6,
+        minZoom: 3,
+        maxZoom: 14,
+        // Cap DPR and tile cache to stay well under iOS Safari's GPU/WebContent memory limit
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        maxTileCacheSize: 20,
+        interactive: true,
+        scrollZoom: true,
+        dragPan: true,
+        touchZoomRotate: true,
+        doubleClickZoom: true,
+        attributionControl: { compact: true },
+      });
+    } catch {
+      setUseFallbackMap(true);
+      return;
+    }
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
 
-    // Also push latest data on styledata/load in case kaani arrived mid-init
-    map.on('styledata', () => pushGeoJson(map, overlaysRef.current));
-    map.on('load', () => pushGeoJson(map, overlaysRef.current));
+    // Only sync once on initial load (never on 'styledata', which fires on every setData
+    // and would create a tight setData -> styledata loop that crashes iOS Safari).
+    map.once('load', () => {
+      pushGeoJson(map, overlaysRef.current);
+      syncMarkersRef.current(map);
+    });
+
+    const canvas = map.getCanvas();
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setUseFallbackMap(true);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
 
     map.on('click', 'kaani-nodes-circle', (e) => {
       const day = e.features?.[0]?.properties?.day;
@@ -522,20 +565,36 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
       });
     }
 
-    const ro = new ResizeObserver(() => map.resize());
+    let lastW = container.clientWidth;
+    let lastH = container.clientHeight;
+    let resizeRaf: number | null = null;
+    const ro = new ResizeObserver(() => {
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w <= 0 || h <= 0 || (w === lastW && h === lastH)) return;
+      lastW = w;
+      lastH = h;
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = null;
+        map.resize();
+      });
+    });
     ro.observe(container);
 
     mapRef.current = map;
 
     return () => {
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       ro.disconnect();
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       for (const m of markersRef.current) m.remove();
       markersRef.current = [];
       map.remove();
       mapRef.current = null;
       hasFitBoundsRef.current = false;
     };
-  }, [pushGeoJson]);
+  }, [pushGeoJson, useFallbackMap]);
 
   // 2. Push GeoJSON updates + HTML markers + fitBounds whenever data or selection updates
   useEffect(() => {
@@ -585,15 +644,17 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
         {/* Map actions */}
         <div className="flex items-center gap-1.5 text-xs">
-          <button
-            type="button"
-            onClick={handleResetView}
-            className="inline-flex items-center gap-1 rounded border border-[#242933] bg-[#0f1217] px-2 py-1 text-[#9aa4b2] hover:text-white transition cursor-pointer"
-            title={t(lang, 'resetView')}
-          >
-            <LocateFixed className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{t(lang, 'resetView')}</span>
-          </button>
+          {!useFallbackMap && (
+            <button
+              type="button"
+              onClick={handleResetView}
+              className="inline-flex items-center gap-1 rounded border border-[#242933] bg-[#0f1217] px-2 py-1 text-[#9aa4b2] hover:text-white transition cursor-pointer"
+              title={t(lang, 'resetView')}
+            >
+              <LocateFixed className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t(lang, 'resetView')}</span>
+            </button>
+          )}
 
           <a
             href={ZOOM_EARTH_URL}
@@ -611,11 +672,23 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
       {/* Satellite Map + Briefing Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
         <div className="relative lg:col-span-8 bg-[#0c1016] border-b lg:border-b-0 lg:border-e border-[#242933] flex flex-col">
-          <div
-            dir="ltr"
-            ref={mapContainerRef}
-            className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px] touch-none"
-          />
+          {useFallbackMap ? (
+            <FallbackTrackSvg
+              storm={storm}
+              points={kaani?.points ?? []}
+              speedUnit={speedUnit}
+              activeDay={activeDay}
+              activeStationName={activeStation?.name ?? null}
+              onSelectDay={onSelectDay}
+              onSelectStation={setSelectedStation}
+            />
+          ) : (
+            <div
+              dir="ltr"
+              ref={mapContainerRef}
+              className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px] touch-none"
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#242933] bg-[#0f1217] px-4 py-2 text-[11px] text-[#8b949e]">
             <div className="flex flex-wrap items-center gap-4">
@@ -692,12 +765,24 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'distanceToMale')}</div>
                   <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
                     <span dir="ltr" className="num">
-                      {distMiles !== null ? `${Math.round(distMiles)} mi` : '—'}
+                      {speedUnit === 'kmph'
+                        ? distKm !== null
+                          ? `${Math.round(distKm)} km`
+                          : '—'
+                        : distMiles !== null
+                          ? `${Math.round(distMiles)} mi`
+                          : '—'}
                     </span>
                   </div>
                   <div className="text-[11px] text-[#6e7681]">
                     <span dir="ltr" className="num">
-                      {distKm !== null ? `${Math.round(distKm)} km` : ''}
+                      {speedUnit === 'kmph'
+                        ? distMiles !== null
+                          ? `${Math.round(distMiles)} mi`
+                          : ''
+                        : distKm !== null
+                          ? `${Math.round(distKm)} km`
+                          : ''}
                     </span>
                   </div>
                 </div>
@@ -747,7 +832,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                       : 'text-[13px] leading-relaxed text-[#d0d7de]'
                   }
                 >
-                  {lang === 'dv' ? activeNote.dv || activeNote.en : activeNote.en || activeNote.dv}
+                  {convertTextUnits(
+                    lang === 'dv' ? activeNote.dv || activeNote.en : activeNote.en || activeNote.dv,
+                    speedUnit,
+                  )}
                 </p>
               </div>
             )}
@@ -781,13 +869,14 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</div>
                   <div className="mt-0.5 text-sm font-semibold text-[#f1f3f5]">
                     <span dir="ltr" className="num">
-                      {formatNumber(activeStation.current?.wind_speed_mph)} mph
+                      {formatSpeed(activeStation.current?.wind_speed_mph, speedUnit)}{' '}
+                      {speedUnitLabel(speedUnit)}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-1 text-[11px] text-[#8b949e]">
                     <span>{t(lang, 'gust')}</span>
                     <span dir="ltr" className="num">
-                      {formatNumber(activeStation.current?.wind_gust_mph)}
+                      {formatSpeed(activeStation.current?.wind_gust_mph, speedUnit)}
                     </span>
                   </div>
                 </div>
@@ -824,14 +913,14 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                   <div className="flex items-center justify-between text-[11px] text-[#7d8590]">
                     <span>{t(lang, 'fiveDayGustRain')}</span>
                     <span dir="ltr" className="font-sans">
-                      mph · mm
+                      {speedUnitLabel(speedUnit)} · mm
                     </span>
                   </div>
                   <div className="divide-y divide-[#1e232c]">
                     {activeStation.daily.map((d) => {
-                      const gust = d.wind_gust_max_mph ?? 0;
+                      const gustMph = d.wind_gust_max_mph ?? 0;
                       const rain = d.precipitation_sum_mm ?? 0;
-                      const gustPct = Math.min(100, (gust / 65) * 100);
+                      const gustPct = Math.min(100, (gustMph / 65) * 100);
                       return (
                         <div
                           key={d.date}
@@ -845,9 +934,9 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                           <div className="col-span-4 h-1.5 rounded-sm bg-[#1f242e] overflow-hidden">
                             <div
                               className={`h-full ${
-                                gust >= 45
+                                gustMph >= 45
                                   ? 'bg-[#d94848]'
-                                  : gust >= 30
+                                  : gustMph >= 30
                                     ? 'bg-[#d97736]'
                                     : 'bg-[#5c8fb8]'
                               }`}
@@ -856,7 +945,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                           </div>
                           <span className="col-span-4 text-end text-[11px] text-[#d0d7de]">
                             <span dir="ltr" className="num">
-                              {Math.round(gust)} ·{' '}
+                              {formatSpeed(gustMph, speedUnit, 0)} ·{' '}
                               <span className="text-[#89b4d9]">{formatNumber(rain, 1)}</span>
                             </span>
                           </span>

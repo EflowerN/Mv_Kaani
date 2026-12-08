@@ -1,4 +1,5 @@
 export type LangMode = 'en' | 'dv';
+export type SpeedUnit = 'kmph' | 'mph';
 
 export interface HealthResponse {
   status: 'ok' | 'degraded';
