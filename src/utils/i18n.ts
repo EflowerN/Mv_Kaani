@@ -99,6 +99,12 @@ const EN = {
   mapDark: 'Dark',
   mapSatellite: 'Satellite',
   resetView: 'Reset',
+  nearestStation: 'Nearest',
+  marineRegion: 'Marine Forecast',
+  tideSection: 'Nearest Tide Gauge',
+  localRainfall: '24-Hour Rainfall',
+  nearestAirport: 'Nearest Airport Aviation',
+  noLocalRainfall: 'No 24h rainfall gauge for this atoll.',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -200,6 +206,12 @@ const DV: Record<keyof typeof EN, string> = {
   mapDark: 'ޗާޓު',
   mapSatellite: 'ސެޓެލައިޓް',
   resetView: 'ރީސެޓް',
+  nearestStation: 'އެންމެ ކައިރި',
+  marineRegion: 'ކަނޑުގެ މޫސުން',
+  tideSection: 'އެންމެ ކައިރި ދިޔަވަރު',
+  localRainfall: '24 ގަޑިއިރުގެ ވާރޭ',
+  nearestAirport: 'އެންމެ ކައިރި އެއަރޕޯޓް',
+  noLocalRainfall: 'މި ސަރަޙައްދުގެ ވާރޭގެ ރެކޯޑެއް ނެތް.',
 };
 
 export type CopyKey = keyof typeof EN;

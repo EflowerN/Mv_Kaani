@@ -1,5 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import maplibregl from 'maplibre-gl';
+import type { StyleSpecification } from 'maplibre-gl';
 import { ExternalLink, LocateFixed } from 'lucide-react';
 import type { KaaniPoint, KaaniResponse, KaaniTrackPoint, LangMode } from '../types/api';
 import {
@@ -23,12 +24,46 @@ type TileStyle = 'dark' | 'satellite';
 
 const MALE_LAT = 4.175;
 const MALE_LON = 73.509;
-const METERS_PER_DEG = 111_320;
+const OPENFREEMAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const ZOOM_EARTH_URL =
   'https://zoom.earth/places/maldives/male/#overlays=labels:off,lines:off';
 
-// Build a smooth geographic uncertainty cone polygon around the track points
-function buildConeLatLngs(
+const SATELLITE_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    esri: {
+      type: 'raster',
+      tiles: [
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      attribution: 'Imagery © Esri',
+    },
+  },
+  layers: [
+    {
+      id: 'esri-imagery',
+      type: 'raster',
+      source: 'esri',
+      minzoom: 0,
+      maxzoom: 14,
+    },
+  ],
+};
+
+// Build a 64-vertex GeoJSON circle ring [lon, lat] around a center in degrees
+function buildCircleRing(lon: number, lat: number, radiusDeg: number, steps = 64): [number, number][] {
+  const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const ring: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    ring.push([lon + (Math.cos(theta) * radiusDeg) / cosLat, lat + Math.sin(theta) * radiusDeg]);
+  }
+  return ring;
+}
+
+// Build smooth GeoJSON uncertainty cone polygon [lon, lat]
+function buildConeRing(
   track: (KaaniTrackPoint & { lat: number; lon: number; day: number })[],
 ): [number, number][] {
   if (track.length < 2) return [];
@@ -42,14 +77,15 @@ function buildConeLatLngs(
     const dLon = next.lon - prev.lon;
     const dLat = next.lat - prev.lat;
     const len = Math.hypot(dLon, dLat) || 1;
-    // Perpendicular unit vector in degree space
     const ux = -dLat / len;
     const uy = dLon / len;
     const r = cur.uncertainty_deg ?? 0.25;
-    upper.push([cur.lat + uy * r, cur.lon + ux * r]);
-    lower.unshift([cur.lat - uy * r, cur.lon - ux * r]);
+    upper.push([cur.lon + ux * r, cur.lat + uy * r]);
+    lower.unshift([cur.lon - ux * r, cur.lat - uy * r]);
   }
-  return [...upper, ...lower];
+  const ring = [...upper, ...lower];
+  if (ring.length > 0) ring.push(ring[0]);
+  return ring;
 }
 
 export const CycloneTrackMap = memo(function CycloneTrackMap({
@@ -62,10 +98,11 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   const [tileStyle, setTileStyle] = useState<TileStyle>('dark');
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const tileLayerGroupRef = useRef<L.LayerGroup | null>(null);
-  const overlayLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
   const hasFitBoundsRef = useRef(false);
+  const styleLoadedRef = useRef(false);
+  const lastTileStyleRef = useRef<TileStyle>('dark');
 
   const storm = kaani?.storm ?? null;
   const track = useMemo(
@@ -89,234 +126,353 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
     return kaani.points.find((p) => p.name === selectedStation) ?? kaani.points[0] ?? null;
   }, [kaani, selectedStation]);
 
-  const computeBounds = useMemo(() => {
-    const coords: [number, number][] = [];
-    for (const pt of track) coords.push([pt.lat, pt.lon]);
+  const bounds = useMemo(() => {
+    const b = new maplibregl.LngLatBounds();
+    let count = 0;
+    for (const pt of track) {
+      b.extend([pt.lon, pt.lat]);
+      count++;
+    }
     for (const st of kaani?.points ?? []) {
       if (st.latitude !== null && st.longitude !== null) {
-        coords.push([st.latitude, st.longitude]);
+        b.extend([st.longitude, st.latitude]);
+        count++;
       }
     }
-    return coords.length > 0 ? L.latLngBounds(coords) : null;
+    return count > 0 ? b : null;
   }, [track, kaani?.points]);
 
-  // 1. Initialize Leaflet map instance once
+  // Sync GeoJSON vector overlays & HTML markers onto MapLibre
+  const syncOverlays = useCallback(
+    (map: maplibregl.Map) => {
+      if (!styleLoadedRef.current) return;
+
+      const coneRing = buildConeRing(track);
+      const coneGeoJson: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features:
+          coneRing.length >= 4
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: { type: 'Polygon', coordinates: [coneRing] },
+                },
+              ]
+            : [],
+      };
+
+      const circlesGeoJson: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: track.map((pt) => ({
+          type: 'Feature',
+          properties: { selected: pt.day === activeDay ? 1 : 0 },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [buildCircleRing(pt.lon, pt.lat, pt.uncertainty_deg ?? 0.25)],
+          },
+        })),
+      };
+
+      const trackGeoJson: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features:
+          track.length >= 2
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: {
+                    type: 'LineString',
+                    coordinates: track.map((pt) => [pt.lon, pt.lat]),
+                  },
+                },
+              ]
+            : [],
+      };
+
+      const sightlineGeoJson: GeoJSON.FeatureCollection = {
+        type: 'FeatureCollection',
+        features: activeTrackPoint
+          ? [
+              {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [activeTrackPoint.lon, activeTrackPoint.lat],
+                    [MALE_LON, MALE_LAT],
+                  ],
+                },
+              },
+            ]
+          : [],
+      };
+
+      const upsertSource = (id: string, data: GeoJSON.FeatureCollection) => {
+        const existing = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(data);
+        } else {
+          map.addSource(id, { type: 'geojson', data });
+        }
+      };
+
+      upsertSource('kaani-cone', coneGeoJson);
+      upsertSource('kaani-circles', circlesGeoJson);
+      upsertSource('kaani-sightline', sightlineGeoJson);
+      upsertSource('kaani-track', trackGeoJson);
+
+      if (!map.getLayer('kaani-cone-fill')) {
+        map.addLayer({
+          id: 'kaani-cone-fill',
+          type: 'fill',
+          source: 'kaani-cone',
+          paint: {
+            'fill-color': '#d97736',
+            'fill-opacity': 0.14,
+          },
+        });
+      }
+
+      if (!map.getLayer('kaani-cone-line')) {
+        map.addLayer({
+          id: 'kaani-cone-line',
+          type: 'line',
+          source: 'kaani-cone',
+          paint: {
+            'line-color': '#d97736',
+            'line-width': 1,
+            'line-opacity': 0.45,
+            'line-dasharray': [4, 4],
+          },
+        });
+      }
+
+      if (!map.getLayer('kaani-circles-fill')) {
+        map.addLayer({
+          id: 'kaani-circles-fill',
+          type: 'fill',
+          source: 'kaani-circles',
+          paint: {
+            'fill-color': '#d97736',
+            'fill-opacity': ['case', ['==', ['get', 'selected'], 1], 0.14, 0.03],
+          },
+        });
+      }
+
+      if (!map.getLayer('kaani-circles-line')) {
+        map.addLayer({
+          id: 'kaani-circles-line',
+          type: 'line',
+          source: 'kaani-circles',
+          paint: {
+            'line-color': ['case', ['==', ['get', 'selected'], 1], '#eb9559', '#8b949e'],
+            'line-width': ['case', ['==', ['get', 'selected'], 1], 1.4, 0.8],
+            'line-opacity': ['case', ['==', ['get', 'selected'], 1], 0.8, 0.25],
+          },
+        });
+      }
+
+      if (!map.getLayer('kaani-sightline-line')) {
+        map.addLayer({
+          id: 'kaani-sightline-line',
+          type: 'line',
+          source: 'kaani-sightline',
+          paint: {
+            'line-color': '#8b949e',
+            'line-width': 1.2,
+            'line-opacity': 0.45,
+            'line-dasharray': [3, 4],
+          },
+        });
+      }
+
+      if (!map.getLayer('kaani-track-line')) {
+        map.addLayer({
+          id: 'kaani-track-line',
+          type: 'line',
+          source: 'kaani-track',
+          layout: {
+            'line-cap': 'round',
+            'line-join': 'round',
+          },
+          paint: {
+            'line-color': '#d97736',
+            'line-width': 2.5,
+            'line-opacity': 0.95,
+          },
+        });
+      }
+
+      // Clear and rebuild crisp HTML markers (track nodes + island pins)
+      for (const m of markersRef.current) m.remove();
+      markersRef.current = [];
+
+      const peakDays = new Set(storm?.peak ?? []);
+
+      // Island station markers
+      for (const st of kaani?.points ?? []) {
+        if (st.latitude === null || st.longitude === null) continue;
+        const isActive = activeStation?.name === st.name;
+        const isMale = st.name.toLowerCase().includes('male');
+        const wind = st.current?.wind_speed_mph;
+
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.style.cssText =
+          'display:flex;align-items:center;gap:6px;background:none;border:none;padding:0;cursor:pointer;transform:translate(-50%,-50%);';
+
+        const dot = document.createElement('span');
+        dot.style.cssText = `width:${isActive ? 11 : isMale ? 10 : 8}px;height:${
+          isActive ? 11 : isMale ? 10 : 8
+        }px;border-radius:9999px;background:${
+          isActive ? '#58a6ff' : '#d0d7de'
+        };border:1.5px solid #0d0f12;flex-shrink:0;`;
+
+        el.appendChild(dot);
+
+        if (isMale || isActive) {
+          const pill = document.createElement('span');
+          pill.textContent =
+            wind !== null && wind !== undefined
+              ? `${st.name} · ${Math.round(wind)} mph`
+              : st.name;
+          pill.style.cssText =
+            'position:absolute;right:14px;white-space:nowrap;background:rgba(13,15,18,0.9);border:1px solid #242933;color:#e6e9ee;font-family:IBM Plex Sans,sans-serif;font-variant-numeric:tabular-nums;font-size:11px;padding:2px 6px;border-radius:4px;pointer-events:none;';
+          el.appendChild(pill);
+        }
+
+        el.title =
+          wind !== null && wind !== undefined
+            ? `${st.name} — ${Math.round(wind)} mph`
+            : st.name;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setSelectedStation(st.name);
+        });
+
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([st.longitude, st.latitude])
+          .addTo(map);
+        markersRef.current.push(marker);
+      }
+
+      // Track day markers
+      track.forEach((pt, idx) => {
+        const isCurrent = storm?.current?.day === pt.day || idx === 0;
+        const isPeak = peakDays.has(pt.day);
+        const isSelected = pt.day === activeDay;
+        const fill = isPeak ? '#d94848' : isCurrent ? '#f1f3f5' : '#d97736';
+
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.style.cssText =
+          'position:relative;display:flex;align-items:center;justify-content:center;background:none;border:none;padding:0;cursor:pointer;';
+
+        const label = document.createElement('span');
+        label.textContent = `Dec ${pt.day}`;
+        label.style.cssText = `position:absolute;bottom:16px;white-space:nowrap;background:${
+          isSelected ? '#1f252f' : '#13161b'
+        };border:1px solid ${
+          isSelected ? '#8b949e' : '#2d3442'
+        };color:${
+          isSelected ? '#ffffff' : '#d0d7de'
+        };font-family:IBM Plex Sans,sans-serif;font-variant-numeric:tabular-nums;font-size:11px;font-weight:${
+          isSelected ? '600' : '500'
+        };padding:2px 6px;border-radius:4px;pointer-events:none;`;
+
+        const dot = document.createElement('span');
+        dot.style.cssText = `width:${isCurrent ? 13 : 11}px;height:${
+          isCurrent ? 13 : 11
+        }px;border-radius:9999px;background:${fill};border:2px solid #0d0f12;${
+          isSelected ? 'box-shadow:0 0 0 2px #f1f3f5;' : ''
+        }`;
+
+        el.appendChild(label);
+        el.appendChild(dot);
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          onSelectDay(pt.day);
+        });
+
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([pt.lon, pt.lat])
+          .addTo(map);
+        markersRef.current.push(marker);
+      });
+    },
+    [track, storm, kaani?.points, activeDay, activeTrackPoint, activeStation, onSelectDay],
+  );
+
+  // Keep latest syncOverlays accessible to style.load listener
+  const syncOverlaysRef = useRef(syncOverlays);
+  syncOverlaysRef.current = syncOverlays;
+
+  // 1. Initialize MapLibre GL map once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
 
-    const map = L.map(mapContainerRef.current, {
-      center: [2.8, 77.2],
-      zoom: 5,
-      minZoom: 4,
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: OPENFREEMAP_DARK_STYLE,
+      center: [77.2, 2.8],
+      zoom: 4.6,
+      minZoom: 3,
       maxZoom: 12,
-      zoomControl: true,
-      scrollWheelZoom: false,
-      attributionControl: true,
+      attributionControl: { compact: true },
     });
 
-    tileLayerGroupRef.current = L.layerGroup().addTo(map);
-    overlayLayerGroupRef.current = L.layerGroup().addTo(map);
+    map.scrollZoom.disable();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+
+    map.on('style.load', () => {
+      styleLoadedRef.current = true;
+      syncOverlaysRef.current(map);
+    });
+
     mapRef.current = map;
 
     return () => {
+      for (const m of markersRef.current) m.remove();
+      markersRef.current = [];
       map.remove();
       mapRef.current = null;
-      tileLayerGroupRef.current = null;
-      overlayLayerGroupRef.current = null;
+      styleLoadedRef.current = false;
       hasFitBoundsRef.current = false;
     };
   }, []);
 
-  // 2. Swap basemap tiles cleanly when Dark / Satellite changes
-  useEffect(() => {
-    const group = tileLayerGroupRef.current;
-    if (!group) return;
-    group.clearLayers();
-
-    if (tileStyle === 'satellite') {
-      L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        {
-          attribution: 'Tiles © Esri',
-          maxZoom: 12,
-        },
-      ).addTo(group);
-      L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',
-        {
-          subdomains: 'abcd',
-          maxZoom: 12,
-          opacity: 0.85,
-        },
-      ).addTo(group);
-    } else {
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '© OpenStreetMap · © CARTO',
-        subdomains: 'abcd',
-        maxZoom: 12,
-      }).addTo(group);
-    }
-  }, [tileStyle]);
-
-  // 3. Draw/update Kaani track, uncertainty cone, and Maldives stations
+  // 2. Switch Dark (OpenFreeMap) vs Satellite (Esri)
   useEffect(() => {
     const map = mapRef.current;
-    const group = overlayLayerGroupRef.current;
-    if (!map || !group) return;
+    if (!map || lastTileStyleRef.current === tileStyle) return;
+    lastTileStyleRef.current = tileStyle;
+    styleLoadedRef.current = false;
+    map.setStyle(tileStyle === 'satellite' ? SATELLITE_STYLE : OPENFREEMAP_DARK_STYLE);
+  }, [tileStyle]);
 
-    group.clearLayers();
-    const peakDays = new Set(storm?.peak ?? []);
-
-    // Uncertainty cone envelope
-    const coneCoords = buildConeLatLngs(track);
-    if (coneCoords.length >= 3) {
-      L.polygon(coneCoords, {
-        color: '#d97736',
-        weight: 1,
-        opacity: 0.4,
-        dashArray: '4 4',
-        fillColor: '#d97736',
-        fillOpacity: 0.12,
-        interactive: false,
-      }).addTo(group);
+  // 3. Re-sync overlays & initial fitBounds when data/selection updates
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (styleLoadedRef.current) {
+      syncOverlays(map);
     }
-
-    // Individual day uncertainty circles (real geodesic meters)
-    for (const pt of track) {
-      const isSelected = pt.day === activeDay;
-      L.circle([pt.lat, pt.lon], {
-        radius: (pt.uncertainty_deg ?? 0.25) * METERS_PER_DEG,
-        color: isSelected ? '#eb9559' : '#8b949e',
-        weight: isSelected ? 1.4 : 0.8,
-        opacity: isSelected ? 0.75 : 0.22,
-        dashArray: isSelected ? undefined : '2 4',
-        fillColor: '#d97736',
-        fillOpacity: isSelected ? 0.14 : 0.03,
-        interactive: false,
-      }).addTo(group);
-    }
-
-    // Distance sightline from active track point to Malé
-    if (activeTrackPoint) {
-      L.polyline(
-        [
-          [activeTrackPoint.lat, activeTrackPoint.lon],
-          [MALE_LAT, MALE_LON],
-        ],
-        {
-          color: '#8b949e',
-          weight: 1.2,
-          opacity: 0.45,
-          dashArray: '3 5',
-          interactive: false,
-        },
-      ).addTo(group);
-    }
-
-    // Main IMD track polyline
-    if (track.length >= 2) {
-      L.polyline(
-        track.map((pt) => [pt.lat, pt.lon] as [number, number]),
-        {
-          color: '#d97736',
-          weight: 2.5,
-          opacity: 0.95,
-          interactive: false,
-        },
-      ).addTo(group);
-    }
-
-    // Tracked Maldives island stations
-    for (const st of kaani?.points ?? []) {
-      if (st.latitude === null || st.longitude === null) continue;
-      const isActive = activeStation?.name === st.name;
-      const isMale = st.name.toLowerCase().includes('male');
-      const wind = st.current?.wind_speed_mph;
-      const label =
-        wind !== null && wind !== undefined
-          ? `${st.name} · ${Math.round(wind)} mph`
-          : st.name;
-
-      const marker = L.circleMarker([st.latitude, st.longitude], {
-        radius: isActive ? 6.5 : isMale ? 5.5 : 4.5,
-        color: '#0d0f12',
-        weight: 1.5,
-        fillColor: isActive ? '#58a6ff' : '#d0d7de',
-        fillOpacity: 1,
-      });
-
-      marker.bindTooltip(label, {
-        direction: 'left',
-        offset: [-8, 0],
-        permanent: isMale || isActive,
-        className: 'kaani-station-tooltip',
-      });
-
-      marker.on('click', () => setSelectedStation(st.name));
-      marker.addTo(group);
-    }
-
-    // Track day nodes (clickable)
-    track.forEach((pt, idx) => {
-      const isCurrent = storm?.current?.day === pt.day || idx === 0;
-      const isPeak = peakDays.has(pt.day);
-      const isSelected = pt.day === activeDay;
-      const fill = isPeak ? '#d94848' : isCurrent ? '#f1f3f5' : '#d97736';
-
-      if (isSelected) {
-        L.circleMarker([pt.lat, pt.lon], {
-          radius: 11,
-          color: '#f1f3f5',
-          weight: 1.4,
-          fillOpacity: 0,
-          interactive: false,
-        }).addTo(group);
-      }
-
-      const node = L.circleMarker([pt.lat, pt.lon], {
-        radius: isCurrent ? 6.5 : 5.5,
-        color: '#0d0f12',
-        weight: 2,
-        fillColor: fill,
-        fillOpacity: 1,
-      });
-
-      node.bindTooltip(`Dec ${pt.day}`, {
-        direction: 'top',
-        offset: [0, -9],
-        permanent: true,
-        className: isSelected
-          ? 'kaani-day-tooltip kaani-day-tooltip-active'
-          : 'kaani-day-tooltip',
-      });
-
-      node.on('click', () => onSelectDay(pt.day));
-      node.addTo(group);
-    });
-
-    // Fit map once when initial bounds arrive
-    if (!hasFitBoundsRef.current && computeBounds) {
-      map.fitBounds(computeBounds, { padding: [42, 42], maxZoom: 6 });
+    if (!hasFitBoundsRef.current && bounds) {
+      map.fitBounds(bounds, { padding: 54, maxZoom: 6, duration: 0 });
       hasFitBoundsRef.current = true;
     }
-  }, [
-    track,
-    storm,
-    kaani?.points,
-    activeDay,
-    activeTrackPoint,
-    activeStation,
-    onSelectDay,
-    computeBounds,
-  ]);
+  }, [syncOverlays, bounds]);
 
   const handleResetView = () => {
     const map = mapRef.current;
     if (!map) return;
-    if (computeBounds) {
-      map.fitBounds(computeBounds, { padding: [42, 42], maxZoom: 6 });
+    if (bounds) {
+      map.fitBounds(bounds, { padding: 54, maxZoom: 6, duration: 400 });
     } else {
-      map.setView([2.8, 77.2], 5);
+      map.flyTo({ center: [77.2, 2.8], zoom: 4.6 });
     }
   };
 
@@ -342,7 +498,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
           )}
         </div>
 
-        {/* Map layer & Zoom Earth controls */}
+        {/* Map style & actions */}
         <div className="flex items-center gap-1.5 text-xs">
           <div className="flex items-center rounded border border-[#242933] bg-[#0f1217] p-0.5">
             <button
@@ -390,17 +546,15 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
         </div>
       </div>
 
-      {/* Main grid: Interactive Leaflet Map + Side Briefing Inspector */}
+      {/* Map + Briefing Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
         <div className="relative lg:col-span-8 bg-[#0c1016] border-b lg:border-b-0 lg:border-e border-[#242933] flex flex-col">
-          {/* Interactive Leaflet Canvas (always LTR internally) */}
           <div
             dir="ltr"
             ref={mapContainerRef}
             className="w-full h-[340px] sm:h-[420px] lg:h-full lg:min-h-[460px]"
           />
 
-          {/* Map Legend */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#242933] bg-[#0f1217] px-4 py-2 text-[11px] text-[#8b949e]">
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
@@ -434,7 +588,6 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
         {/* Side Inspector */}
         <div className="lg:col-span-4 flex flex-col divide-y divide-[#242933] bg-[#13161b]">
-          {/* Selected Track Day */}
           <div className="p-4 sm:p-5 space-y-4">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-semibold text-[#d0d7de]">
@@ -538,7 +691,6 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
             )}
           </div>
 
-          {/* Selected Island Telemetry */}
           {activeStation && (
             <div className="p-4 sm:p-5 space-y-3.5 flex-1">
               <div className="flex items-center justify-between gap-2">

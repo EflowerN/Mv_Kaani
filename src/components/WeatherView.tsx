@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Search } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   KaaniPoint,
@@ -9,7 +9,9 @@ import type {
   MetArea,
   MetAviation,
   MetForecastResponse,
+  MetMarine,
   MetResponse,
+  RainfallStation,
   TideStation,
 } from '../types/api';
 import {
@@ -18,6 +20,7 @@ import {
   formatMvtTime,
   formatNumber,
   formatShortDate,
+  haversineKm,
 } from '../utils/format';
 import { t } from '../utils/i18n';
 import { AlertsBanner } from './AlertsBanner';
@@ -32,8 +35,11 @@ interface UnifiedIsland {
   id: string;
   label: string;
   labelDv?: string;
+  atollCode?: string;
   atoll?: string;
   atollDv?: string;
+  lat: number;
+  lon: number;
   kaaniPoint?: KaaniPoint;
   mmsArea?: MetArea;
 }
@@ -45,11 +51,40 @@ const KAANI_TO_MMS: Record<string, string> = {
   'addu city': 'S.Hithadhoo',
 };
 
+// Direct rainfall station IDs matching each island/atoll
+const ISLAND_RAINFALL_IDS: Record<string, string[]> = {
+  'K.Male': ['k-dhiffushi', 'k-kaashidhoo', 'k-gaafaru'],
+  'HDH.Kulhudhuffushi': ['hanimaadhoo-international-airport'],
+  'HDH.Hanimaadhoo': ['hanimaadhoo-international-airport'],
+  'kaani:Laamu Gan': ['kadhdhoo-airport'],
+  'GDH.Thinadhoo': ['gdh-thinadhoo', 'kaadedhdhoo-airport', 'gdh-faresmaathodaa'],
+  'kaani:Fuvahmulah': ['fuvahmulah-airport'],
+  'S.Hithadhoo': ['s-hithadhoo', 'gan-international-airport'],
+  'ADH.Mahibadhoo': ['adh-mahibadhoo', 'villa-international-airport'],
+  'V.Thinadhoo': ['v-rakeedhoo'],
+  'M.Muli': ['m-muli'],
+};
+
+const AIRPORT_COORDS: { icao: string; wmo?: string; lat: number; lon: number }[] = [
+  { icao: 'VRMH', wmo: '43533', lat: 6.744, lon: 73.17 },
+  { icao: 'VRMM', wmo: '43555', lat: 4.192, lon: 73.529 },
+  { icao: 'VRDA', lat: 2.668, lon: 72.892 },
+  { icao: 'VRMK', wmo: '43577', lat: 1.859, lon: 73.522 },
+  { icao: 'VRMT', wmo: '43588', lat: 0.488, lon: 72.996 },
+  { icao: 'VRMG', wmo: '43599', lat: -0.693, lon: 73.156 },
+];
+
+const TIDE_COORDS: Record<string, { lat: number; lon: number }> = {
+  hanimaadhoo: { lat: 6.744, lon: 73.17 },
+  hulhule: { lat: 4.192, lon: 73.529 },
+  gan: { lat: -0.693, lon: 73.156 },
+};
+
 function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
   const extremes = tide.extremes ?? [];
-  const W = 340;
-  const H = 104;
-  const PAD_X = 14;
+  const W = 420;
+  const H = 108;
+  const PAD_X = 16;
   const PAD_Y = 18;
 
   const { pathD, points, zeroY } = useMemo(() => {
@@ -83,10 +118,11 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
   const residualAlert = residual !== undefined && Math.abs(residual) >= 0.15;
 
   return (
-    <div className="surface rounded-lg p-3.5 sm:p-4 flex flex-col justify-between gap-3">
+    <div className="surface rounded-lg p-4 space-y-3.5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h4 className="text-sm font-semibold text-[#f1f3f5] font-sans">{tide.name}</h4>
+          <div className="text-[11px] text-[#7d8590]">{t(lang, 'tideSection')}</div>
+          <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans mt-0.5">{tide.name}</h3>
           <p className="text-[11px] text-[#7d8590]">
             <span dir="ltr" className="num">
               {tide.datum || 'MSL'} ·{' '}
@@ -96,7 +132,7 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
         </div>
         {tide.latest && (
           <div className="text-end">
-            <div className="text-base font-semibold text-[#f1f3f5]">
+            <div className="text-lg font-semibold text-[#f1f3f5]">
               <span dir="ltr" className="num">
                 {tide.latest.level >= 0 ? '+' : ''}
                 {tide.latest.level.toFixed(2)} m
@@ -206,17 +242,8 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
 export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
   const [forecastList, setForecastList] = useState<MetForecastResponse[]>([]);
   const [selectedIslandId, setSelectedIslandId] = useState<string>('K.Male');
-
-  const [mmsSection, setMmsSection] = useState<
-    'marine' | 'tides' | 'rainfall' | 'alerts' | 'aviation'
-  >('marine');
-
-  const [alertFilterLevel, setAlertFilterLevel] = useState<string>('all');
-  const [alertActiveOnly, setAlertActiveOnly] = useState<boolean>(false);
-  const [fetchedAlerts, setFetchedAlerts] = useState<MetAlert[] | null>(null);
   const [aviationData, setAviationData] = useState<MetAviation | null>(met?.aviation ?? null);
-  const [aviationTab, setAviationTab] = useState<'metar' | 'taf' | 'synop' | 'sigmet'>('metar');
-  const [rainSearch, setRainSearch] = useState('');
+  const [aviationTab, setAviationTab] = useState<'metar' | 'taf' | 'synop'>('metar');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -231,22 +258,6 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    api
-      .getMetAlerts(
-        {
-          level: alertFilterLevel === 'all' ? null : alertFilterLevel,
-          active: alertActiveOnly ? true : null,
-          limit: 50,
-        },
-        controller.signal,
-      )
-      .then((res) => setFetchedAlerts(res.items))
-      .catch(() => setFetchedAlerts(met?.alerts ?? []));
-    return () => controller.abort();
-  }, [alertFilterLevel, alertActiveOnly, met?.alerts]);
-
-  useEffect(() => {
     if (met?.aviation) {
       setAviationData(met.aviation);
       return;
@@ -259,6 +270,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
     return () => controller.abort();
   }, [met?.aviation]);
 
+  // Unified island list (North-to-South & Kaani + MMS merged)
   const unifiedIslands = useMemo<UnifiedIsland[]>(() => {
     const mmsAreas: MetArea[] =
       forecastList.length > 0
@@ -276,12 +288,18 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
       const mms = mmsKey ? mmsMap.get(mmsKey) : undefined;
       if (mms && mmsKey) usedMms.add(mmsKey);
 
+      const lat = mms?.current?.location?.latitude ?? pt.latitude ?? 4.175;
+      const lon = mms?.current?.location?.longitude ?? pt.longitude ?? 73.509;
+
       list.push({
         id: mms ? mms.island : `kaani:${pt.name}`,
         label: mms?.label || pt.name,
         labelDv: mms?.current?.location?.label_dv,
+        atollCode: mms?.current?.location?.atoll,
         atoll: mms?.current?.location?.atoll_name,
         atollDv: mms?.current?.location?.atoll_name_dv,
+        lat,
+        lon,
         kaaniPoint: pt,
         mmsArea: mms,
       });
@@ -293,8 +311,11 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
         id: a.island,
         label: a.label || a.island,
         labelDv: a.current?.location?.label_dv,
+        atollCode: a.current?.location?.atoll,
         atoll: a.current?.location?.atoll_name,
         atollDv: a.current?.location?.atoll_name_dv,
+        lat: a.current?.location?.latitude ?? 4.175,
+        lon: a.current?.location?.longitude ?? 73.509,
         mmsArea: a,
       });
     }
@@ -305,20 +326,120 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
   const activeIsland =
     unifiedIslands.find((i) => i.id === selectedIslandId) ?? unifiedIslands[0] ?? null;
 
-  const displayedAlerts = fetchedAlerts ?? met?.alerts ?? [];
-
-  const rainfallStations = useMemo(() => {
-    const list = [...(met?.rainfall?.stations ?? [])];
-    list.sort((a, b) => b.rainfall - a.rainfall);
-    if (!rainSearch.trim()) return list;
-    const q = rainSearch.trim().toLowerCase();
-    return list.filter(
-      (s) => s.name.toLowerCase().includes(q) || (s.name_dv && s.name_dv.includes(q)),
+  // Resolve island-scoped Open-Meteo point (exact or nearest)
+  const scopedKaani = useMemo<{ point: KaaniPoint | null; isNearest: boolean }>(() => {
+    if (!activeIsland) return { point: null, isNearest: false };
+    if (activeIsland.kaaniPoint) return { point: activeIsland.kaaniPoint, isNearest: false };
+    const pts = (kaani?.points ?? []).filter(
+      (p) => p.latitude !== null && p.longitude !== null,
     );
-  }, [met?.rainfall?.stations, rainSearch]);
+    if (!pts.length) return { point: null, isNearest: false };
+    let best = pts[0];
+    let bestDist = Infinity;
+    for (const p of pts) {
+      const d = haversineKm(activeIsland.lat, activeIsland.lon, p.latitude!, p.longitude!);
+      if (d < bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return { point: best, isNearest: true };
+  }, [activeIsland, kaani?.points]);
 
-  const maxRain = Math.max(...rainfallStations.map((s) => s.rainfall), 1);
-  const aviationEntries = aviationData?.[aviationTab] ?? [];
+  // Resolve island-scoped alerts (matching atoll or nationwide)
+  const scopedAlerts = useMemo<MetAlert[]>(() => {
+    const all = met?.alerts ?? [];
+    if (!activeIsland?.atollCode) return all;
+    const code = activeIsland.atollCode.toLowerCase();
+    return all.filter(
+      (a) =>
+        a.atolls.length === 0 ||
+        a.atolls.some((at) => at.toLowerCase() === code),
+    );
+  }, [met?.alerts, activeIsland?.atollCode]);
+
+  // Resolve nearest regional marine bulletin
+  const scopedMarine = useMemo<MetMarine | null>(() => {
+    const list = met?.marine ?? [];
+    if (!activeIsland || !list.length) return null;
+    let best = list[0];
+    let bestDist = Infinity;
+    for (const m of list) {
+      if (m.latitude === null || m.longitude === null) continue;
+      const d = haversineKm(activeIsland.lat, activeIsland.lon, m.latitude, m.longitude);
+      if (d < bestDist) {
+        bestDist = d;
+        best = m;
+      }
+    }
+    return best;
+  }, [met?.marine, activeIsland]);
+
+  // Resolve nearest tide gauge
+  const scopedTide = useMemo<TideStation | null>(() => {
+    const list = met?.tides ?? [];
+    if (!activeIsland || !list.length) return null;
+    let best = list[0];
+    let bestDist = Infinity;
+    for (const td of list) {
+      const c = TIDE_COORDS[td.id];
+      if (!c) continue;
+      const d = haversineKm(activeIsland.lat, activeIsland.lon, c.lat, c.lon);
+      if (d < bestDist) {
+        bestDist = d;
+        best = td;
+      }
+    }
+    return best;
+  }, [met?.tides, activeIsland]);
+
+  // Resolve local/nearby 24h rainfall stations for the selected island
+  const scopedRainfall = useMemo<RainfallStation[]>(() => {
+    const all = met?.rainfall?.stations ?? [];
+    if (!activeIsland || !all.length) return [];
+    const mappedIds = ISLAND_RAINFALL_IDS[activeIsland.id];
+    if (mappedIds) {
+      const matched = mappedIds
+        .map((id) => all.find((s) => s.id === id))
+        .filter((s): s is RainfallStation => Boolean(s));
+      if (matched.length > 0) return matched;
+    }
+    if (activeIsland.atollCode) {
+      const prefix = `${activeIsland.atollCode.toLowerCase()}-`;
+      const byPrefix = all.filter((s) => s.id.toLowerCase().startsWith(prefix));
+      if (byPrefix.length > 0) return byPrefix;
+    }
+    return all.slice(0, 3);
+  }, [met?.rainfall?.stations, activeIsland]);
+
+  // Resolve nearest airport aviation entry
+  const scopedAirport = useMemo(() => {
+    if (!activeIsland) return AIRPORT_COORDS[1];
+    let best = AIRPORT_COORDS[0];
+    let bestDist = Infinity;
+    for (const ap of AIRPORT_COORDS) {
+      const d = haversineKm(activeIsland.lat, activeIsland.lon, ap.lat, ap.lon);
+      if (d < bestDist) {
+        bestDist = d;
+        best = ap;
+      }
+    }
+    return best;
+  }, [activeIsland]);
+
+  const scopedAviationEntry = useMemo(() => {
+    if (!aviationData || !scopedAirport) return null;
+    if (aviationTab === 'synop') {
+      const wmo = scopedAirport.wmo;
+      if (wmo) {
+        const hit = aviationData.synop.find((e) => e.station === wmo);
+        if (hit) return hit;
+      }
+      return aviationData.synop[0] ?? null;
+    }
+    const entries = aviationData[aviationTab];
+    return entries.find((e) => e.station === scopedAirport.icao) ?? entries[0] ?? null;
+  }, [aviationData, scopedAirport, aviationTab]);
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -326,34 +447,25 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
     setTimeout(() => setCopiedId(null), 1600);
   };
 
-  return (
-    <div className="space-y-6">
-      {/* SECTION 1: UNIFIED ISLANDS WITH SCROLLABLE TABS */}
-      <section className="surface rounded-lg overflow-hidden">
-        <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5 pb-2 sm:px-5">
-          <div>
-            <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'islandsTitle')}</h2>
-            <p className="text-xs text-[#7d8590]">{t(lang, 'islandsSubtitle')}</p>
-          </div>
-          <span className="inline-flex items-baseline gap-1.5 text-xs text-[#7d8590] shrink-0">
-            <span dir="ltr" className="num">
-              {unifiedIslands.length}
-            </span>
-            <span>{t(lang, 'locations')}</span>
-          </span>
-        </div>
+  const isDv = lang === 'dv';
 
-        {/* Horizontal scrollable underlined island tabs */}
+  return (
+    <div className="space-y-5">
+      {/* =========================================================
+          TOP STICKY SCROLLING ISLAND NAVBAR (scopes entire page!)
+         ========================================================= */}
+      <div className="sticky top-13 z-20 -mt-4 sm:-mt-6 -mx-4 sm:-mx-6 bg-[#0d0f12]/95 backdrop-blur-sm border-b border-[#242933]">
         <div
           role="tablist"
           aria-label="Select island"
-          className="flex items-center gap-1 overflow-x-auto border-b border-[#242933] px-3 sm:px-4 no-scrollbar"
+          className="mx-auto max-w-6xl flex items-center gap-1.5 overflow-x-auto px-4 sm:px-6 py-2.5 no-scrollbar"
         >
           {unifiedIslands.map((isl) => {
             const isActive = isl.id === activeIsland?.id;
             const wind = isl.kaaniPoint?.current?.wind_speed_mph;
             const temp = isl.mmsArea?.current?.temperature;
-            const displayLabel = lang === 'dv' && isl.labelDv ? isl.labelDv : isl.label;
+            const displayLabel = isDv && isl.labelDv ? isl.labelDv : isl.label;
+
             return (
               <button
                 key={isl.id}
@@ -361,13 +473,13 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 aria-selected={isActive}
                 type="button"
                 onClick={() => setSelectedIslandId(isl.id)}
-                className={`relative inline-flex items-baseline gap-2 px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
+                className={`inline-flex items-baseline gap-2 rounded-md px-3 py-1.5 text-xs whitespace-nowrap transition cursor-pointer border shrink-0 ${
                   isActive
-                    ? 'border-[#f1f3f5] text-white font-semibold'
-                    : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
+                    ? 'bg-[#222834] border-[#586375] text-white font-semibold'
+                    : 'bg-[#13161b] border-[#242933] text-[#8b949e] hover:text-[#e6e9ee] hover:border-[#343c4a]'
                 }`}
               >
-                <span className={lang === 'dv' && isl.labelDv ? 'font-dv text-[13px]' : 'font-sans'}>
+                <span className={isDv && isl.labelDv ? 'font-dv text-[13px]' : 'font-sans'}>
                   {displayLabel}
                 </span>
                 {wind !== undefined && wind !== null ? (
@@ -383,26 +495,33 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
             );
           })}
         </div>
+      </div>
 
-        {activeIsland && (
-          <div className="p-4 sm:p-5 space-y-5">
+      {/* Island-Scoped Alerts Banner */}
+      <AlertsBanner alerts={scopedAlerts} lang={lang} capturedAt={met?.captured_at} />
+
+      {activeIsland && (
+        <>
+          {/* =========================================================
+              1. SELECTED ISLAND CURRENT CONDITIONS & FORECASTS
+             ========================================================= */}
+          <section className="surface rounded-lg p-4 sm:p-5 space-y-5">
+            {/* Title & Coordinates */}
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="space-y-1">
-                <h3
+                <h2
                   className={
-                    lang === 'dv' && activeIsland.labelDv
+                    isDv && activeIsland.labelDv
                       ? 'font-dv text-2xl text-[#f1f3f5]'
-                      : 'text-lg font-semibold text-[#f1f3f5] font-sans'
+                      : 'text-xl font-semibold text-[#f1f3f5] font-sans'
                   }
                 >
-                  {lang === 'dv' && activeIsland.labelDv ? activeIsland.labelDv : activeIsland.label}
-                </h3>
+                  {isDv && activeIsland.labelDv ? activeIsland.labelDv : activeIsland.label}
+                </h2>
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-[#7d8590]">
-                  {(lang === 'dv' ? activeIsland.atollDv || activeIsland.atoll : activeIsland.atoll) && (
+                  {(isDv ? activeIsland.atollDv || activeIsland.atoll : activeIsland.atoll) && (
                     <span>
-                      {lang === 'dv'
-                        ? activeIsland.atollDv || activeIsland.atoll
-                        : activeIsland.atoll}
+                      {isDv ? activeIsland.atollDv || activeIsland.atoll : activeIsland.atoll}
                     </span>
                   )}
                   {activeIsland.mmsArea?.current?.description && (
@@ -413,19 +532,11 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       </span>
                     </>
                   )}
-                  {activeIsland.kaaniPoint?.latitude !== null &&
-                    activeIsland.kaaniPoint?.latitude !== undefined &&
-                    activeIsland.kaaniPoint?.longitude !== null &&
-                    activeIsland.kaaniPoint?.longitude !== undefined && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span dir="ltr" className="num">
-                          {Math.abs(activeIsland.kaaniPoint.latitude).toFixed(2)}°
-                          {activeIsland.kaaniPoint.latitude >= 0 ? 'N' : 'S'},{' '}
-                          {activeIsland.kaaniPoint.longitude.toFixed(2)}°E
-                        </span>
-                      </>
-                    )}
+                  <span aria-hidden="true">·</span>
+                  <span dir="ltr" className="num">
+                    {Math.abs(activeIsland.lat).toFixed(2)}°
+                    {activeIsland.lat >= 0 ? 'N' : 'S'}, {activeIsland.lon.toFixed(2)}°E
+                  </span>
                 </div>
               </div>
               {activeIsland.mmsArea?.current?.time && (
@@ -435,23 +546,30 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
               )}
             </div>
 
-            {/* Key Metrics Grid — outer divs inherit RTL alignment, inner spans isolate LTR numerals */}
+            {/* Key Metrics Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
-              {activeIsland.kaaniPoint?.current && (
+              {scopedKaani.point?.current && (
                 <>
                   <div className="bg-[#0f1217] p-3">
-                    <div className="text-[11px] text-[#7d8590]">{t(lang, 'windGusts')}</div>
+                    <div className="flex items-baseline justify-between gap-1 text-[11px] text-[#7d8590]">
+                      <span>{t(lang, 'windGusts')}</span>
+                      {scopedKaani.isNearest && (
+                        <span className="text-[10px] text-[#6e7681] font-sans truncate">
+                          {scopedKaani.point.name}
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
                       <span dir="ltr" className="num">
-                        {formatNumber(activeIsland.kaaniPoint.current.wind_speed_mph)}{' '}
+                        {formatNumber(scopedKaani.point.current.wind_speed_mph)}{' '}
                         <span className="text-xs font-normal text-[#7d8590]">mph</span>
                       </span>
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#eb9559]">
                       <span>{t(lang, 'gust')}</span>
                       <span dir="ltr" className="num">
-                        {formatNumber(activeIsland.kaaniPoint.current.wind_gust_mph)} mph ·{' '}
-                        {degToCompass(activeIsland.kaaniPoint.current.wind_direction_deg)}
+                        {formatNumber(scopedKaani.point.current.wind_gust_mph)} mph ·{' '}
+                        {degToCompass(scopedKaani.point.current.wind_direction_deg)}
                       </span>
                     </div>
                   </div>
@@ -459,7 +577,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'pressure')}</div>
                     <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
                       <span dir="ltr" className="num">
-                        {formatNumber(activeIsland.kaaniPoint.current.pressure_hpa, 1)}
+                        {formatNumber(scopedKaani.point.current.pressure_hpa, 1)}
                       </span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-[#7d8590] font-sans">hPa</div>
@@ -499,55 +617,26 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   </div>
                 </>
               )}
-
-              {!activeIsland.kaaniPoint?.current && activeIsland.mmsArea?.current && (
-                <>
-                  <div className="bg-[#0f1217] p-3">
-                    <div className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</div>
-                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
-                      <span dir="ltr" className="num">
-                        {formatNumber(activeIsland.mmsArea.current.wind_speed, 1)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-[#7d8590]">
-                      <span dir="ltr" className="num">
-                        {degToCompass(activeIsland.mmsArea.current.wind_direction)} ·{' '}
-                        {activeIsland.mmsArea.current.wind_direction ?? '—'}°
-                      </span>
-                    </div>
-                  </div>
-                  <div className="bg-[#0f1217] p-3">
-                    <div className="text-[11px] text-[#7d8590]">{t(lang, 'cloudCover')}</div>
-                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
-                      <span dir="ltr" className="num">
-                        {activeIsland.mmsArea.current.satellite?.cloud !== undefined
-                          ? `${Math.round(activeIsland.mmsArea.current.satellite.cloud * 100)}%`
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#7d8590]">
-                      <span>{t(lang, 'convection')}</span>
-                      <span dir="ltr" className="num">
-                        {activeIsland.mmsArea.current.satellite?.deep_convection !== undefined
-                          ? `${Math.round(activeIsland.mmsArea.current.satellite.deep_convection * 100)}%`
-                          : '—'}
-                      </span>
-                    </div>
-                  </div>
-                </>
-              )}
             </div>
 
             {/* 5-Day Cyclone Peak Gusts & Rain */}
-            {activeIsland.kaaniPoint && activeIsland.kaaniPoint.daily.length > 0 && (
+            {scopedKaani.point && scopedKaani.point.daily.length > 0 && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                  <h4 className="font-semibold text-[#c9d1d9]">{t(lang, 'fiveDayOpenMeteo')}</h4>
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <h3 className="font-semibold text-[#c9d1d9]">{t(lang, 'fiveDayOpenMeteo')}</h3>
+                    {scopedKaani.isNearest && (
+                      <span className="inline-flex items-baseline gap-1 text-[11px] text-[#7d8590]">
+                        <span>{t(lang, 'nearestStation')}:</span>
+                        <span className="font-sans">{scopedKaani.point.name}</span>
+                      </span>
+                    )}
+                  </div>
                   <span className="inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590]">
                     <span>{t(lang, 'total')}</span>
                     <span dir="ltr" className="num">
                       {formatNumber(
-                        activeIsland.kaaniPoint.daily.reduce(
+                        scopedKaani.point.daily.reduce(
                           (s, d) => s + (d.precipitation_sum_mm ?? 0),
                           0,
                         ),
@@ -558,7 +647,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   </span>
                 </div>
                 <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
-                  {activeIsland.kaaniPoint.daily.map((d) => {
+                  {scopedKaani.point.daily.map((d) => {
                     const g = d.wind_gust_max_mph ?? 0;
                     const r = d.precipitation_sum_mm ?? 0;
                     const hPct = Math.max(14, Math.min(100, (g / 65) * 100));
@@ -602,10 +691,10 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
               </div>
             )}
 
-            {/* 3-Hourly MMS Strip */}
+            {/* 3-Hourly MMS Forecast */}
             {activeIsland.mmsArea && activeIsland.mmsArea.hourly.length > 0 && (
               <div className="space-y-2">
-                <h4 className="text-xs font-semibold text-[#c9d1d9]">{t(lang, 'hourlyMms')}</h4>
+                <h3 className="text-xs font-semibold text-[#c9d1d9]">{t(lang, 'hourlyMms')}</h3>
                 <div className="flex overflow-x-auto divide-x divide-[#242933] rtl:divide-x-reverse border border-[#242933] rounded-md bg-[#0f1217]">
                   {activeIsland.mmsArea.hourly.slice(0, 12).map((h, idx) => (
                     <div
@@ -644,7 +733,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
             {/* Multi-Day MMS Outlook */}
             {activeIsland.mmsArea && activeIsland.mmsArea.daily.length > 0 && (
               <div className="space-y-2">
-                <h4 className="text-xs font-semibold text-[#c9d1d9]">{t(lang, 'multiDayMms')}</h4>
+                <h3 className="text-xs font-semibold text-[#c9d1d9]">{t(lang, 'multiDayMms')}</h3>
                 <div className="divide-y divide-[#1f242e] border border-[#242933] rounded-md bg-[#0f1217]">
                   {activeIsland.mmsArea.daily.map((d, idx) => (
                     <div
@@ -654,7 +743,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       <div className="min-w-[110px]">
                         <div className="inline-flex items-baseline gap-2">
                           <span className="font-medium text-[#f1f3f5]">
-                            {lang === 'dv' && d.time_dv ? (
+                            {isDv && d.time_dv ? (
                               <span className="font-dv text-sm">{d.time_dv}</span>
                             ) : (
                               d.time || formatShortDate(d.date)
@@ -682,106 +771,64 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 </div>
               </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
 
-      {/* SECTION 2: MMS MARINE, TIDES, RAINFALL, ALERTS & AVIATION */}
-      <section className="surface rounded-lg overflow-hidden">
-        <div className="px-4 pt-3.5 pb-2 sm:px-5">
-          <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'mmsTitle')}</h2>
-          <p className="text-xs text-[#7d8590]">{t(lang, 'mmsSubtitle')}</p>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="MMS weather sections"
-          className="flex items-center gap-1 overflow-x-auto border-b border-[#242933] px-3 sm:px-4 no-scrollbar"
-        >
-          {(
-            [
-              { id: 'marine', label: t(lang, 'tabMarine'), count: met?.marine?.length },
-              { id: 'tides', label: t(lang, 'tabTides'), count: met?.tides?.length },
-              { id: 'rainfall', label: t(lang, 'tabRainfall'), count: met?.rainfall?.stations?.length },
-              {
-                id: 'alerts',
-                label: t(lang, 'tabAlerts'),
-                count: (met?.alerts ?? []).filter((a) => a.active).length,
-              },
-              { id: 'aviation', label: t(lang, 'tabAviation'), count: aviationData?.metar?.length },
-            ] as const
-          ).map((item) => {
-            const active = mmsSection === item.id;
-            return (
-              <button
-                key={item.id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setMmsSection(item.id)}
-                className={`inline-flex items-baseline gap-1.5 px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
-                  active
-                    ? 'border-[#f1f3f5] text-white font-semibold'
-                    : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
-                }`}
-              >
-                <span>{item.label}</span>
-                {item.count !== undefined && (
-                  <span dir="ltr" className="num text-[11px] text-[#7d8590]">
-                    {item.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="p-4 sm:p-5">
-          {/* MARINE */}
-          {mmsSection === 'marine' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {(met?.marine ?? []).map((m) => {
-                const isDv = lang === 'dv';
-                const weather = isDv ? m.weather_dv || m.weather_en : m.weather_en || m.weather_dv;
-                const wind = isDv ? m.wind_dv || m.wind_en : m.wind_en || m.wind_dv;
-                const sea = isDv ? m.sea_dv || m.sea_en : m.sea_en || m.sea_dv;
-                const wave = isDv
-                  ? m.wave_height_dv || m.wave_height_en
-                  : m.wave_height_en || m.wave_height_dv;
-                const advisory = isDv
-                  ? m.advisory_dv || m.advisory_en
-                  : m.advisory_en || m.advisory_dv;
-                const hasAdvisory =
-                  advisory &&
-                  !['nil', 'nil.', 'none', 'ނެތް', 'ނެތް.'].includes(advisory.trim().toLowerCase());
-
-                return (
-                  <div
-                    key={m.region}
-                    className="rounded-md border border-[#242933] bg-[#0f1217] p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-baseline justify-between gap-3 border-b border-[#20252f] pb-2">
-                      <div>
-                        <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans">
-                          {m.region}
-                        </h3>
-                        <p className="text-[11px] text-[#7d8590]">
-                          <span dir="ltr" className="num">
-                            {m.valid_from ? formatMvtTime(m.valid_from, { withDate: true }) : ''}
-                            {m.valid_to ? ` – ${formatMvtTime(m.valid_to, { withDate: true })}` : ''}
-                          </span>
-                        </p>
-                      </div>
-                      <span
-                        className={`text-xs font-medium text-[#c9d1d9] shrink-0 ${
-                          isDv ? 'font-dv' : 'num'
-                        }`}
-                      >
-                        {wave || '—'}
+          {/* =========================================================
+              2. ISLAND-SCOPED MARINE + NEAREST TIDE GAUGE
+             ========================================================= */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Nearest Regional Marine Bulletin */}
+            {scopedMarine && (
+              <section className="surface rounded-lg p-4 space-y-3">
+                <div className="flex items-baseline justify-between gap-3 border-b border-[#20252f] pb-2.5">
+                  <div>
+                    <div className="text-[11px] text-[#7d8590]">{t(lang, 'marineRegion')}</div>
+                    <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans mt-0.5">
+                      {scopedMarine.region}
+                    </h3>
+                    <p className="text-[11px] text-[#7d8590]">
+                      <span dir="ltr" className="num">
+                        {scopedMarine.valid_from
+                          ? formatMvtTime(scopedMarine.valid_from, { withDate: true })
+                          : ''}
+                        {scopedMarine.valid_to
+                          ? ` – ${formatMvtTime(scopedMarine.valid_to, { withDate: true })}`
+                          : ''}
                       </span>
-                    </div>
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-medium text-[#c9d1d9] shrink-0 ${
+                      isDv ? 'font-dv' : 'num'
+                    }`}
+                  >
+                    {(isDv
+                      ? scopedMarine.wave_height_dv || scopedMarine.wave_height_en
+                      : scopedMarine.wave_height_en || scopedMarine.wave_height_dv) || '—'}
+                  </span>
+                </div>
 
-                    <dl className={`space-y-2 text-xs ${isDv ? 'font-dv text-[14px]' : ''}`}>
+                {(() => {
+                  const weather = isDv
+                    ? scopedMarine.weather_dv || scopedMarine.weather_en
+                    : scopedMarine.weather_en || scopedMarine.weather_dv;
+                  const wind = isDv
+                    ? scopedMarine.wind_dv || scopedMarine.wind_en
+                    : scopedMarine.wind_en || scopedMarine.wind_dv;
+                  const sea = isDv
+                    ? scopedMarine.sea_dv || scopedMarine.sea_en
+                    : scopedMarine.sea_en || scopedMarine.sea_dv;
+                  const advisory = isDv
+                    ? scopedMarine.advisory_dv || scopedMarine.advisory_en
+                    : scopedMarine.advisory_en || scopedMarine.advisory_dv;
+                  const hasAdvisory =
+                    advisory &&
+                    !['nil', 'nil.', 'none', 'ނެތް', 'ނެތް.'].includes(
+                      advisory.trim().toLowerCase(),
+                    );
+
+                  return (
+                    <dl className={`space-y-2.5 text-xs ${isDv ? 'font-dv text-[14px]' : ''}`}>
                       <div>
                         <dt className="text-[11px] text-[#7d8590]">{t(lang, 'weather')}</dt>
                         <dd className="text-[#d0d7de] mt-0.5">{weather || '—'}</dd>
@@ -803,216 +850,160 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                         </div>
                       )}
                     </dl>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })()}
+              </section>
+            )}
 
-          {/* TIDES */}
-          {mmsSection === 'tides' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
-              {(met?.tides ?? []).map((tide) => (
-                <TideCurveCard key={tide.id} tide={tide} lang={lang} />
-              ))}
-            </div>
-          )}
+            {/* Nearest Live Tide Gauge */}
+            {scopedTide && <TideCurveCard tide={scopedTide} lang={lang} />}
+          </div>
 
-          {/* RAINFALL */}
-          {mmsSection === 'rainfall' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className={`text-xs text-[#8b949e] ${lang === 'dv' ? 'font-dv text-sm' : ''}`}>
-                  {lang === 'dv'
+          {/* =========================================================
+              3. LOCAL 24-HOUR RAINFALL + NEAREST AIRPORT AVIATION
+             ========================================================= */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Local 24h Rainfall */}
+            <section className="surface rounded-lg p-4 space-y-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#f1f3f5]">
+                  {t(lang, 'localRainfall')}
+                </h3>
+                <p className={`text-[11px] text-[#7d8590] mt-0.5 ${isDv ? 'font-dv text-xs' : ''}`}>
+                  {isDv
                     ? met?.rainfall?.period_dv || met?.rainfall?.period || ''
                     : met?.rainfall?.period || ''}
                 </p>
-                <div className="relative w-full sm:w-64">
-                  <Search className="h-3.5 w-3.5 text-[#6e7681] absolute start-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={rainSearch}
-                    onChange={(e) => setRainSearch(e.target.value)}
-                    placeholder={t(lang, 'filterStation')}
-                    className="w-full rounded border border-[#242933] bg-[#0f1217] ps-8 pe-3 py-1.5 text-xs text-[#e6e9ee] placeholder:text-[#6e7681] focus:border-[#58a6ff] focus:outline-none"
-                  />
-                </div>
               </div>
 
-              <div className="divide-y divide-[#1f242e] max-h-[420px] overflow-y-auto pe-1">
-                {rainfallStations.map((st) => {
-                  const pct = Math.min(100, (st.rainfall / maxRain) * 100);
-                  return (
-                    <div key={st.id} className="py-2 space-y-1">
-                      <div className="flex items-center justify-between gap-3 text-xs">
-                        <span
-                          className={
-                            lang === 'dv' && st.name_dv
-                              ? 'font-dv text-[14px] text-[#d0d7de]'
-                              : 'text-[#d0d7de] truncate font-sans'
-                          }
-                        >
-                          {lang === 'dv' && st.name_dv ? st.name_dv : st.name}
-                        </span>
-                        <span
-                          dir="ltr"
-                          className={`num font-medium shrink-0 ${
-                            st.rainfall >= 25
-                              ? 'text-[#f07171]'
-                              : st.rainfall >= 5
-                                ? 'text-[#89b4d9]'
-                                : 'text-[#7d8590]'
-                          }`}
-                        >
-                          {formatNumber(st.rainfall, 1)} mm
-                        </span>
-                      </div>
-                      <div className="h-1 w-full bg-[#1f242e] overflow-hidden">
-                        <div
-                          className={`h-full ${
-                            st.rainfall >= 25
-                              ? 'bg-[#d94848]'
-                              : st.rainfall > 0
-                                ? 'bg-[#5c8fb8]'
-                                : 'bg-transparent'
-                          }`}
-                          style={{ width: `${st.rainfall > 0 ? Math.max(5, pct) : 0}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* ALERTS */}
-          {mmsSection === 'alerts' && (
-            <div className="space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center rounded border border-[#242933] bg-[#0f1217] p-0.5 overflow-x-auto">
-                  {(['all', 'white', 'yellow', 'orange', 'red'] as const).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() => setAlertFilterLevel(lvl)}
-                      className={`rounded-sm px-2.5 py-1 capitalize transition cursor-pointer ${
-                        alertFilterLevel === lvl
-                          ? 'bg-[#222834] text-white font-medium'
-                          : 'text-[#8b949e] hover:text-[#e6e9ee]'
-                      }`}
-                    >
-                      {lvl === 'all' ? t(lang, 'all') : lvl}
-                    </button>
-                  ))}
-                </div>
-                <label className="inline-flex items-center gap-2 text-[#9aa4b2] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={alertActiveOnly}
-                    onChange={(e) => setAlertActiveOnly(e.target.checked)}
-                    className="accent-[#58a6ff]"
-                  />
-                  {t(lang, 'activeOnly')}
-                </label>
-              </div>
-
-              {displayedAlerts.length > 0 ? (
-                <AlertsBanner
-                  alerts={displayedAlerts}
-                  lang={lang}
-                  capturedAt={met?.captured_at}
-                />
+              {scopedRainfall.length === 0 ? (
+                <p className="text-xs text-[#7d8590]">{t(lang, 'noLocalRainfall')}</p>
               ) : (
-                <div className="rounded border border-[#20252f] bg-[#0f1217] p-4 text-xs text-[#8b949e]">
-                  {t(lang, 'noAlertsRecorded')}
+                <div className="divide-y divide-[#1f242e] border border-[#242933] rounded bg-[#0f1217] px-3">
+                  {scopedRainfall.map((st) => {
+                    const pct = Math.min(100, (st.rainfall / 50) * 100);
+                    return (
+                      <div key={st.id} className="py-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-3 text-xs">
+                          <span
+                            className={
+                              isDv && st.name_dv
+                                ? 'font-dv text-[14px] text-[#d0d7de]'
+                                : 'text-[#d0d7de] font-sans'
+                            }
+                          >
+                            {isDv && st.name_dv ? st.name_dv : st.name}
+                          </span>
+                          <span
+                            dir="ltr"
+                            className={`num font-semibold shrink-0 ${
+                              st.rainfall >= 25
+                                ? 'text-[#f07171]'
+                                : st.rainfall >= 5
+                                  ? 'text-[#89b4d9]'
+                                  : 'text-[#8b949e]'
+                            }`}
+                          >
+                            {formatNumber(st.rainfall, 1)} mm
+                          </span>
+                        </div>
+                        <div className="h-1 w-full bg-[#1f242e] overflow-hidden">
+                          <div
+                            className={`h-full ${
+                              st.rainfall >= 25
+                                ? 'bg-[#d94848]'
+                                : st.rainfall > 0
+                                  ? 'bg-[#5c8fb8]'
+                                  : 'bg-transparent'
+                            }`}
+                            style={{ width: `${st.rainfall > 0 ? Math.max(6, pct) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
-            </div>
-          )}
+            </section>
 
-          {/* AVIATION */}
-          {mmsSection === 'aviation' && (
-            <div className="space-y-3">
-              <div
-                dir="ltr"
-                className="flex items-center rounded border border-[#242933] bg-[#0f1217] p-0.5 w-fit text-xs"
-              >
-                {(['metar', 'taf', 'synop', 'sigmet'] as const).map((tabKey) => {
-                  const count = aviationData?.[tabKey]?.length ?? 0;
-                  return (
+            {/* Nearest Airport Aviation */}
+            <section className="surface rounded-lg p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] text-[#7d8590]">{t(lang, 'nearestAirport')}</div>
+                  <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans mt-0.5">
+                    {ICAO_NAMES[scopedAirport.icao] || scopedAirport.icao}
+                  </h3>
+                </div>
+
+                <div
+                  dir="ltr"
+                  className="flex items-center rounded border border-[#242933] bg-[#0f1217] p-0.5 text-xs"
+                >
+                  {(['metar', 'taf', 'synop'] as const).map((tabKey) => (
                     <button
                       key={tabKey}
                       type="button"
                       onClick={() => setAviationTab(tabKey)}
-                      className={`rounded-sm px-2.5 py-1 uppercase num text-[11px] transition cursor-pointer ${
+                      className={`rounded-sm px-2 py-1 uppercase num text-[11px] transition cursor-pointer ${
                         aviationTab === tabKey
                           ? 'bg-[#222834] text-white font-semibold'
                           : 'text-[#8b949e] hover:text-[#e6e9ee]'
                       }`}
                     >
-                      {tabKey} ({count})
+                      {tabKey}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
 
-              <div className="space-y-2">
-                {aviationEntries.length === 0 ? (
-                  <div className="rounded border border-[#20252f] bg-[#0f1217] p-6 text-center text-xs text-[#7d8590]">
-                    {t(lang, 'noBulletins')}
-                  </div>
-                ) : (
-                  aviationEntries.map((entry, idx) => {
-                    const key = `${aviationTab}-${entry.station}-${idx}`;
-                    const stationLabel = entry.station ? ICAO_NAMES[entry.station] : null;
-                    return (
-                      <div
-                        key={key}
-                        dir="ltr"
-                        className="rounded border border-[#20252f] bg-[#0c1016] p-3 space-y-1.5 text-left"
+              {scopedAviationEntry ? (
+                <div
+                  dir="ltr"
+                  className="rounded border border-[#20252f] bg-[#0c1016] p-3 space-y-1.5 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#f1f3f5] num">
+                      {scopedAviationEntry.station || scopedAirport.icao}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {scopedAviationEntry.issued_at && (
+                        <span className="num text-[11px] text-[#6e7681]">
+                          {formatMvtTime(scopedAviationEntry.issued_at)} MVT
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopy(
+                            `${aviationTab}-${scopedAviationEntry.station}`,
+                            scopedAviationEntry.text,
+                          )
+                        }
+                        className="rounded p-1 text-[#7d8590] hover:bg-[#1f242e] hover:text-white transition cursor-pointer"
+                        title="Copy bulletin"
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <div className="flex items-baseline gap-2">
-                            <span className="font-semibold text-[#f1f3f5] num">
-                              {entry.station || 'N/A'}
-                            </span>
-                            {stationLabel && (
-                              <span className="text-[#8b949e] font-sans">{stationLabel}</span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {entry.issued_at && (
-                              <span className="num text-[11px] text-[#6e7681]">
-                                {formatMvtTime(entry.issued_at)} MVT
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(key, entry.text)}
-                              className="rounded p-1 text-[#7d8590] hover:bg-[#1f242e] hover:text-white transition cursor-pointer"
-                              title="Copy bulletin"
-                            >
-                              {copiedId === key ? (
-                                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                              ) : (
-                                <Copy className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                        <pre className="font-code text-[12px] leading-relaxed text-[#c9d1d9] whitespace-pre-wrap break-words">
-                          {entry.text}
-                        </pre>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
+                        {copiedId === `${aviationTab}-${scopedAviationEntry.station}` ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="font-code text-[12px] leading-relaxed text-[#c9d1d9] whitespace-pre-wrap break-words">
+                    {scopedAviationEntry.text}
+                  </pre>
+                </div>
+              ) : (
+                <div className="rounded border border-[#20252f] bg-[#0f1217] p-4 text-xs text-[#7d8590]">
+                  {t(lang, 'noBulletins')}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
     </div>
   );
 }
