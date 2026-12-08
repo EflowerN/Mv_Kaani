@@ -88,6 +88,55 @@ function buildConeRing(
   return ring;
 }
 
+// Enhance contrast on OpenFreeMap dark style so land, Maldives islands,
+// ocean, and labels are clearly legible against the dark UI.
+function tuneOpenFreeMapDark(map: maplibregl.Map) {
+  const setPaint = (
+    layerId: string,
+    prop: Parameters<maplibregl.Map['setPaintProperty']>[1],
+    value: string,
+  ) => {
+    if (map.getLayer(layerId)) {
+      try {
+        map.setPaintProperty(layerId, prop, value);
+      } catch {
+        // ignore if style layer doesn't accept property
+      }
+    }
+  };
+
+  setPaint('background', 'background-color', '#1f2633');
+  setPaint('water', 'fill-color', '#0a1019');
+  setPaint('water', 'fill-outline-color', '#344154');
+  setPaint('waterway', 'line-color', '#0a1019');
+  setPaint('landuse_residential', 'fill-color', '#252e3d');
+  setPaint('landuse_park', 'fill-color', '#212b38');
+  setPaint('landcover_wood', 'fill-color', '#212b38');
+
+  for (const id of ['boundary_country_z0-4', 'boundary_country_z5-', 'boundary_state']) {
+    setPaint(id, 'line-color', '#3d4a5d');
+  }
+
+  setPaint('water_name', 'text-color', '#5c6f88');
+  setPaint('water_name', 'text-halo-color', '#0a1019');
+
+  for (const id of [
+    'place_country_major',
+    'place_country_minor',
+    'place_country_other',
+    'place_state',
+    'place_city_large',
+    'place_city',
+    'place_town',
+    'place_village',
+    'place_suburb',
+    'place_other',
+  ]) {
+    setPaint(id, 'text-color', '#b3bdc9');
+    setPaint(id, 'text-halo-color', '#0a1019');
+  }
+}
+
 export const CycloneTrackMap = memo(function CycloneTrackMap({
   kaani,
   lang,
@@ -429,6 +478,9 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
     map.on('style.load', () => {
       styleLoadedRef.current = true;
+      if (lastTileStyleRef.current === 'dark') {
+        tuneOpenFreeMapDark(map);
+      }
       syncOverlaysRef.current(map);
     });
 
