@@ -82,8 +82,7 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function isThaanaText(text: string | null | undefined, lang?: string | null): boolean {
-  if (lang === 'dv') return true;
+export function isThaanaText(text: string | null | undefined, _lang?: string | null): boolean {
   if (!text) return false;
   return /[\u0780-\u07BF]/.test(text);
 }

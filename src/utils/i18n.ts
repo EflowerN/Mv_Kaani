@@ -6,7 +6,7 @@ const EN = {
   navOverview: 'Overview',
   navWeather: 'Weather',
   navNews: 'News',
-  navHotlines: 'Hotlines',
+  navServices: 'Services',
   noActiveAlerts: 'No active MMS weather alerts',
   checked: 'Checked',
   seeAll: 'See all',
@@ -105,6 +105,12 @@ const EN = {
   noLocalRainfall: 'No 24h rainfall gauge for this atoll.',
   telegramChannel: 'MV Kaani Telegram',
   telegramDesc: 'Instant cyclone alerts and live updates on Telegram (t.me/mvkaani).',
+  volunteerTitle: 'Volunteer & Relief Registration',
+  volunteerSubtitle: 'Sign up with local councils, NGOs, and emergency response teams',
+  volunteerBannerTitle: 'Want to help with Cyclone Kaani response?',
+  volunteerBannerBody: 'Local councils, Maldivian Red Crescent, and response teams are registering volunteers.',
+  volunteerCta: 'Volunteer',
+  programs: 'programs',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -113,7 +119,7 @@ const DV: Record<keyof typeof EN, string> = {
   navOverview: 'ޚުލާޞާ',
   navWeather: 'މޫސުން',
   navNews: 'ޚަބަރު',
-  navHotlines: 'ނަންބަރުތައް',
+  navServices: 'ޚިދުމަތްތައް',
   noActiveAlerts: 'މެޓް އޮފީހުގެ އެއްވެސް އެލާޓެއް މިވަގުތު ނެތް',
   checked: 'ޗެކްކުރެވުނީ',
   seeAll: 'ހުރިހާ',
@@ -212,6 +218,12 @@ const DV: Record<keyof typeof EN, string> = {
   noLocalRainfall: 'މި ސަރަޙައްދުގެ ވާރޭގެ ރެކޯޑެއް ނެތް.',
   telegramChannel: 'އެމްވީ ކާނި ޓެލެގްރާމް',
   telegramDesc: 'ތޫފާނުގެ އެންމެ ފަހުގެ ޚަބަރާއި އެލާޓްތައް ޓެލެގްރާމް މެދުވެރިކޮށް (t.me/mvkaani).',
+  volunteerTitle: 'ވޮލަންޓިއަރ ރަޖިސްޓްރޭޝަން',
+  volunteerSubtitle: 'ކައުންސިލްތަކާއި ރެޑް ކްރެސެންޓް އަދި އިމަޖެންސީ ޓީމުތަކުގައި ބައިވެރިވުމަށް',
+  volunteerBannerTitle: 'ކާނި ތޫފާނުގެ އެހީތެރިކަމުގައި ވޮލަންޓިއަރ ކުރަން ބޭނުންތަ؟',
+  volunteerBannerBody: 'ކައުންސިލްތަކާއި މޯލްޑިވިއަން ރެޑް ކްރެސެންޓް އަދި އިމަޖެންސީ ޓީމުތަކުން ވޮލަންޓިއަރުން ހޯދަނީ.',
+  volunteerCta: 'ވޮލަންޓިއަރ',
+  programs: 'ފޯމު',
 };
 
 export type CopyKey = keyof typeof EN;

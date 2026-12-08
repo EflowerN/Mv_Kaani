@@ -90,6 +90,19 @@ export interface SimsResponse {
   count: number;
 }
 
+export interface VolunteerItem {
+  id: string;
+  name: string;
+  url: string;
+  description: string | null;
+  category: string | null;
+}
+
+export interface VolunteersResponse {
+  volunteers: VolunteerItem[];
+  count: number;
+}
+
 export interface SourceStatus {
   source: string;
   source_name: string;

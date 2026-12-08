@@ -16,6 +16,7 @@ import { HotlinesModal } from './components/HotlinesModal';
 import { NewsCard, NewswireView, TweetCard } from './components/NewswireView';
 import { ResourcesStatusView } from './components/ResourcesStatusView';
 import { SeverityTimeline } from './components/SeverityTimeline';
+import { VolunteerBanner } from './components/VolunteerBanner';
 import { WeatherView } from './components/WeatherView';
 import type {
   HealthResponse,
@@ -27,19 +28,20 @@ import type {
   Sim,
   SourceStatus,
   TweetItem,
+  VolunteerItem,
 } from './types/api';
 import { formatMvtTime } from './utils/format';
 import { t } from './utils/i18n';
 
-type TabId = 'overview' | 'weather' | 'news' | 'hotlines';
+type TabId = 'overview' | 'weather' | 'news' | 'services';
 
-const VALID_TABS: TabId[] = ['overview', 'weather', 'news', 'hotlines'];
+const VALID_TABS: TabId[] = ['overview', 'weather', 'news', 'services'];
 
 function getInitialTab(): TabId {
   const raw = window.location.hash.replace('#', '');
   if (raw === 'islands' || raw === 'weather') return 'weather';
   if (raw === 'newswire' || raw === 'news') return 'news';
-  if (raw === 'resources' || raw === 'hotlines') return 'hotlines';
+  if (raw === 'resources' || raw === 'hotlines' || raw === 'services') return 'services';
   return VALID_TABS.includes(raw as TabId) ? (raw as TabId) : 'overview';
 }
 
@@ -61,6 +63,7 @@ export default function App() {
   const [latestTweets, setLatestTweets] = useState<TweetItem[]>([]);
   const [hotlines, setHotlines] = useState<Hotline[]>([]);
   const [sims, setSims] = useState<Sim[]>([]);
+  const [volunteers, setVolunteers] = useState<VolunteerItem[]>([]);
   const [sources, setSources] = useState<SourceStatus[]>([]);
 
   const [initialLoading, setInitialLoading] = useState(true);
@@ -68,12 +71,33 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fingerprintsRef = useRef<Record<string, string>>({});
+  const pendingScrollIdRef = useRef<string | null>(null);
 
-  const switchTab = (next: TabId) => {
-    setTab(next);
-    window.history.replaceState(null, '', `#${next}`);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const switchTab = (next: TabId, scrollToId?: string) => {
+    pendingScrollIdRef.current = scrollToId ?? null;
+    if (next !== tab) {
+      setTab(next);
+      window.history.pushState({ tab: next, scrollToId: scrollToId ?? null }, '', `#${next}`);
+      if (!scrollToId) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (scrollToId) {
+      document.getElementById(scrollToId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      pendingScrollIdRef.current = null;
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
+
+  useEffect(() => {
+    const targetId = pendingScrollIdRef.current;
+    if (!targetId) return;
+    pendingScrollIdRef.current = null;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [tab]);
 
   // Sync document dir="rtl"/"ltr" and lang="dv"/"en"
   useEffect(() => {
@@ -82,10 +106,23 @@ export default function App() {
     document.documentElement.lang = lang;
   }, [lang]);
 
+  // Support native browser Back / Forward navigation and hash changes
   useEffect(() => {
-    const onHash = () => setTab(getInitialTab());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    const syncFromLocation = () => {
+      const state = window.history.state as { scrollToId?: unknown } | null;
+      const stateScroll = typeof state?.scrollToId === 'string' ? state.scrollToId : null;
+      pendingScrollIdRef.current = stateScroll;
+      setTab(getInitialTab());
+      if (!stateScroll) {
+        window.scrollTo({ top: 0 });
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, []);
 
   const updateIfChanged = useCallback(
@@ -111,13 +148,15 @@ export default function App() {
         api.getTweets({ limit: 6 }),
         api.getHotlines(),
         api.getSims(),
+        api.getVolunteers(),
         api.getSources(),
       ]);
 
       let successCount = 0;
       const errors: string[] = [];
 
-      const [rHealth, rKaani, rMet, rNews, rTweets, rHotlines, rSims, rSources] = results;
+      const [rHealth, rKaani, rMet, rNews, rTweets, rHotlines, rSims, rVolunteers, rSources] =
+        results;
 
       if (rHealth.status === 'fulfilled') {
         updateIfChanged('health', rHealth.value, setHealth);
@@ -155,6 +194,11 @@ export default function App() {
         successCount++;
       }
 
+      if (rVolunteers.status === 'fulfilled') {
+        updateIfChanged('volunteers', rVolunteers.value.volunteers, setVolunteers);
+        successCount++;
+      }
+
       if (rSources.status === 'fulfilled') {
         updateIfChanged('sources', rSources.value.sources, setSources);
         successCount++;
@@ -189,7 +233,7 @@ export default function App() {
       dot: activeAlertCount > 0,
     },
     { id: 'news', label: t(lang, 'navNews'), icon: <Newspaper className="h-[18px] w-[18px]" /> },
-    { id: 'hotlines', label: t(lang, 'navHotlines'), icon: <PhoneCall className="h-[18px] w-[18px]" /> },
+    { id: 'services', label: t(lang, 'navServices'), icon: <PhoneCall className="h-[18px] w-[18px]" /> },
   ];
 
   const isHealthy = health?.status === 'ok';
@@ -312,6 +356,12 @@ export default function App() {
                   lang={lang}
                   capturedAt={met?.captured_at}
                   compact
+                />
+
+                <VolunteerBanner
+                  volunteers={volunteers}
+                  lang={lang}
+                  onViewAll={() => switchTab('services', 'volunteers-section')}
                 />
 
                 <CycloneTrackMap
@@ -479,10 +529,11 @@ export default function App() {
               />
             )}
 
-            {tab === 'hotlines' && (
+            {tab === 'services' && (
               <ResourcesStatusView
                 hotlines={hotlines}
                 sims={sims}
+                volunteers={volunteers}
                 sources={sources}
                 lang={lang}
               />

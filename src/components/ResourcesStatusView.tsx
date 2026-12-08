@@ -1,20 +1,31 @@
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Phone, Send } from 'lucide-react';
-import type { Hotline, LangMode, Sim, SourceStatus } from '../types/api';
+import { Check, Copy, ExternalLink, HeartHandshake, Phone, Send } from 'lucide-react';
+import type { Hotline, LangMode, Sim, SourceStatus, VolunteerItem } from '../types/api';
 import { t } from '../utils/i18n';
 
 interface ResourcesStatusViewProps {
   hotlines: Hotline[];
   sims: Sim[];
+  volunteers: VolunteerItem[];
   sources: SourceStatus[];
   lang: LangMode;
 }
 
 const PRIORITY_NUMBERS = new Set(['115', '119', '118', '102', '191']);
 
+function formatCategory(cat: string | null): string {
+  if (!cat) return '';
+  if (cat.toLowerCase() === 'ngo') return 'NGO';
+  return cat
+    .split('-')
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+    .join(' ');
+}
+
 export function ResourcesStatusView({
   hotlines,
   sims,
+  volunteers,
   sources,
   lang,
 }: ResourcesStatusViewProps) {
@@ -128,7 +139,56 @@ export function ResourcesStatusView({
         </div>
       </section>
 
-      {/* 2. External Trackers & Simulations */}
+      {/* 2. Volunteer & Relief Registration */}
+      {volunteers.length > 0 && (
+        <section id="volunteers-section" className="surface rounded-lg overflow-hidden scroll-mt-16">
+          <div className="border-b border-[#242933] px-4 py-3 sm:px-5 flex items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#f1f3f5]">
+                {t(lang, 'volunteerTitle')}
+              </h2>
+              <p className="text-xs text-[#7d8590]">{t(lang, 'volunteerSubtitle')}</p>
+            </div>
+            <span className="inline-flex items-baseline gap-1.5 text-xs text-[#7d8590] shrink-0">
+              <span dir="ltr" className="num">
+                {volunteers.length}
+              </span>
+              <span>{t(lang, 'programs')}</span>
+            </span>
+          </div>
+          <div className="divide-y divide-[#1f242e]">
+            {volunteers.map((v) => (
+              <a
+                key={v.id}
+                href={v.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-start justify-between gap-4 px-4 py-3.5 sm:px-5 hover:bg-[#171b22] transition group"
+              >
+                <div className="space-y-0.5 min-w-0 font-sans">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <HeartHandshake className="h-3.5 w-3.5 text-[#58a6ff] shrink-0" />
+                    <h3 className="text-sm font-medium text-[#f1f3f5] group-hover:text-white">
+                      {v.name}
+                    </h3>
+                    {v.category && (
+                      <span className="rounded border border-[#242933] bg-[#0f1217] px-1.5 py-0.5 text-[10px] text-[#8b949e]">
+                        {formatCategory(v.category)}
+                      </span>
+                    )}
+                  </div>
+                  {v.description && (
+                    <p className="text-xs text-[#8b949e] leading-relaxed">{v.description}</p>
+                  )}
+                </div>
+                <ExternalLink className="h-4 w-4 text-[#6e7681] group-hover:text-[#d0d7de] shrink-0 mt-0.5" />
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 3. External Trackers & Simulations */}
       <section className="surface rounded-lg overflow-hidden">
         <div className="border-b border-[#242933] px-4 py-3 sm:px-5">
           <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'trackersTitle')}</h2>

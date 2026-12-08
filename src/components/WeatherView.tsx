@@ -24,6 +24,7 @@ import {
 } from '../utils/format';
 import { t } from '../utils/i18n';
 import { AlertsBanner } from './AlertsBanner';
+import { WindArrow } from './WindArrow';
 
 interface WeatherViewProps {
   kaani: KaaniResponse | null;
@@ -567,8 +568,12 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#eb9559]">
                       <span>{t(lang, 'gust')}</span>
-                      <span dir="ltr" className="num">
-                        {formatNumber(scopedKaani.point.current.wind_gust_mph)} mph ·{' '}
+                      <span dir="ltr" className="inline-flex items-center gap-1 num">
+                        {formatNumber(scopedKaani.point.current.wind_gust_mph)} mph ·
+                        <WindArrow
+                          deg={scopedKaani.point.current.wind_direction_deg}
+                          className="h-3 w-3 text-[#89b4d9]"
+                        />
                         {degToCompass(scopedKaani.point.current.wind_direction_deg)}
                       </span>
                     </div>
@@ -715,8 +720,13 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                         </span>
                       </div>
                       <div className="text-[11px] text-[#8b949e]">
-                        <span dir="ltr" className="num">
-                          {formatNumber(h.wind_speed, 1)} {degToCompass(h.wind_direction)}
+                        <span dir="ltr" className="inline-flex items-center gap-1 num">
+                          {formatNumber(h.wind_speed, 1)}
+                          <WindArrow
+                            deg={h.wind_direction}
+                            className="h-2.5 w-2.5 text-[#89b4d9]"
+                          />
+                          {degToCompass(h.wind_direction)}
                         </span>
                       </div>
                       <div className="text-[11px] text-[#89b4d9]">

@@ -13,6 +13,7 @@ import {
   severityColor,
 } from '../utils/format';
 import { t } from '../utils/i18n';
+import { WindArrow } from './WindArrow';
 
 interface CycloneTrackMapProps {
   kaani: KaaniResponse | null;
@@ -489,12 +490,16 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
       center: [77.2, 2.8],
       zoom: 4.6,
       minZoom: 3,
-      maxZoom: 12,
+      maxZoom: 14,
+      interactive: true,
+      scrollZoom: true,
+      dragPan: true,
+      touchZoomRotate: true,
+      doubleClickZoom: true,
       attributionControl: { compact: true },
     });
 
-    map.scrollZoom.disable();
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-left');
 
     // Also push latest data on styledata/load in case kaani arrived mid-init
     map.on('styledata', () => pushGeoJson(map, overlaysRef.current));
@@ -609,7 +614,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
           <div
             dir="ltr"
             ref={mapContainerRef}
-            className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px]"
+            className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px] touch-none"
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#242933] bg-[#0f1217] px-4 py-2 text-[11px] text-[#8b949e]">
@@ -789,7 +794,11 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'bearing')}</div>
                   <div className="mt-0.5 text-sm font-semibold text-[#f1f3f5]">
-                    <span dir="ltr" className="num">
+                    <span dir="ltr" className="inline-flex items-center gap-1.5 num">
+                      <WindArrow
+                        deg={activeStation.current?.wind_direction_deg}
+                        className="h-3.5 w-3.5 text-[#89b4d9]"
+                      />
                       {degToCompass(activeStation.current?.wind_direction_deg)}
                     </span>
                   </div>
