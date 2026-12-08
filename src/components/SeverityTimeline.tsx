@@ -8,6 +8,7 @@ interface SeverityTimelineProps {
   lang: LangMode;
   speedUnit: SpeedUnit;
   selectedDay: number | null;
+  todayDay: number | null;
   onSelectDay: (day: number) => void;
 }
 
@@ -16,6 +17,7 @@ export const SeverityTimeline = memo(function SeverityTimeline({
   lang,
   speedUnit,
   selectedDay,
+  todayDay,
   onSelectDay,
 }: SeverityTimelineProps) {
   const week = storm?.week ?? [];
@@ -89,7 +91,7 @@ export const SeverityTimeline = memo(function SeverityTimeline({
 
   const activeItem =
     week.find((w) => w.day === selectedDay) ??
-    week.find((w) => w.day === storm?.current?.day) ??
+    week.find((w) => w.day === todayDay) ??
     null;
 
   return (
@@ -211,7 +213,7 @@ export const SeverityTimeline = memo(function SeverityTimeline({
                 const isPeak = peakSet.has(day);
                 const isSelected = selectedDay === day;
                 const hasTrack = trackDays.has(day);
-                const isCurrent = storm?.current?.day === day;
+                const isCurrent = todayDay === day;
 
                 return (
                   <button
@@ -287,7 +289,7 @@ export const SeverityTimeline = memo(function SeverityTimeline({
             const isPeak = peakSet.has(day);
             const isSelected = selectedDay === day;
             const hasTrack = trackDays.has(day);
-            const isCurrent = storm?.current?.day === day;
+            const isCurrent = todayDay === day;
 
             return (
               <li key={day} className="ps-5 relative">

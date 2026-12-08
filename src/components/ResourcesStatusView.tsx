@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, ExternalLink, HeartHandshake, Phone, Send } from 'lucide-react';
 import type { Hotline, LangMode, Sim, SourceStatus, VolunteerItem } from '../types/api';
+import { formatRelativeTime } from '../utils/format';
 import { t } from '../utils/i18n';
 
 interface ResourcesStatusViewProps {
@@ -9,6 +10,18 @@ interface ResourcesStatusViewProps {
   volunteers: VolunteerItem[];
   sources: SourceStatus[];
   lang: LangMode;
+}
+
+// A feed that hasn't succeeded in this long is considered stalled
+const SOURCE_STALE_MS = 30 * 60 * 1000;
+
+// last_error persists after recovery, so only flag an error newer than the last success
+function sourceHealth(s: SourceStatus): 'ok' | 'stale' | 'error' {
+  const okAt = s.last_ok_at ? Date.parse(s.last_ok_at) : NaN;
+  const errAt = s.last_error_at ? Date.parse(s.last_error_at) : NaN;
+  if (!Number.isNaN(errAt) && (Number.isNaN(okAt) || errAt > okAt)) return 'error';
+  if (Number.isNaN(okAt) || Date.now() - okAt > SOURCE_STALE_MS) return 'stale';
+  return 'ok';
 }
 
 const PRIORITY_NUMBERS = new Set(['115', '119', '118', '102', '191']);
@@ -256,24 +269,42 @@ export function ResourcesStatusView({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-px bg-[#20252f]">
             {sources.map((s) => {
-              const hasErr = Boolean(s.last_error);
+              const health = sourceHealth(s);
               return (
                 <div
                   key={s.source}
-                  className="bg-[#13161b] px-3.5 py-2.5 flex items-center justify-between gap-2"
-                  title={hasErr ? s.last_error || 'Error' : `${s.source_name} active`}
+                  className="bg-[#13161b] px-3.5 py-2.5 min-w-0"
+                  title={
+                    health === 'error'
+                      ? s.last_error || 'Error'
+                      : `${s.source_name} · ${s.last_new_items} new on last poll`
+                  }
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`h-2 w-2 rounded-full shrink-0 ${
-                        hasErr ? 'bg-[#d94848]' : 'bg-emerald-500'
-                      }`}
-                    />
-                    <span className="text-xs text-[#d0d7de] truncate font-sans">
-                      {s.source_name}
-                    </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          health === 'error'
+                            ? 'bg-[#d94848]'
+                            : health === 'stale'
+                              ? 'bg-[#d9a336]'
+                              : 'bg-emerald-500'
+                        }`}
+                      />
+                      <span className="text-xs text-[#d0d7de] truncate font-sans">
+                        {s.source_name}
+                      </span>
+                    </div>
+                    <span className="num text-[11px] text-[#7d8590] shrink-0">{s.items}</span>
                   </div>
-                  <span className="num text-[11px] text-[#7d8590] shrink-0">{s.items}</span>
+                  <div
+                    dir="ltr"
+                    className={`mt-0.5 ps-4 text-[11px] num truncate ${
+                      health === 'error' ? 'text-[#e07a7a]' : 'text-[#6e7681]'
+                    }`}
+                  >
+                    {formatRelativeTime(health === 'error' ? s.last_error_at : s.last_ok_at)}
+                  </div>
                 </div>
               );
             })}

@@ -261,6 +261,14 @@ export function TweetCard({
   );
 }
 
+function subTabClass(active: boolean): string {
+  return `shrink-0 whitespace-nowrap px-3 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px ${
+    active
+      ? 'border-[#f1f3f5] text-white font-semibold'
+      : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
+  }`;
+}
+
 interface NewswireViewProps {
   sources: SourceStatus[];
   lang: LangMode;
@@ -382,36 +390,57 @@ export function NewswireView({
   return (
     <div className="space-y-4">
       <div className="surface rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-[#242933] px-3 sm:px-4">
-          <div className="flex items-center gap-1">
+        {/* One tab per source: all outlets, official X, then each outlet */}
+        <div className="border-b border-[#242933] px-3 sm:px-4 overflow-x-auto no-scrollbar">
+          <div role="tablist" className="flex items-center gap-1 w-max">
             <button
               type="button"
-              onClick={() => setSubTab('news')}
-              className={`px-3 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px ${
-                subTab === 'news'
-                  ? 'border-[#f1f3f5] text-white font-semibold'
-                  : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
-              }`}
+              role="tab"
+              aria-selected={subTab === 'news' && sourceFilter === ''}
+              onClick={() => {
+                setSubTab('news');
+                setSourceFilter('');
+              }}
+              className={subTabClass(subTab === 'news' && sourceFilter === '')}
             >
-              {t(lang, 'newsOutlets')}
+              {t(lang, 'all')}
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={subTab === 'tweets'}
               onClick={() => setSubTab('tweets')}
-              className={`px-3 py-2.5 text-xs transition cursor-pointer border-b-2 -mb-px ${
-                subTab === 'tweets'
-                  ? 'border-[#f1f3f5] text-white font-semibold'
-                  : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
-              }`}
+              className={subTabClass(subTab === 'tweets')}
             >
               {t(lang, 'officialX')} (@NDMAmv · @MetMaldives)
             </button>
+            {newsSources.map((s) => {
+              const active = subTab === 'news' && sourceFilter === s.source;
+              return (
+                <button
+                  key={s.source}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSubTab('news');
+                    setSourceFilter(s.source);
+                  }}
+                  className={`${subTabClass(active)} inline-flex items-baseline gap-1.5`}
+                >
+                  <span className="font-sans">{s.source_name}</span>
+                  <span className={`num text-[11px] ${active ? 'text-[#9aa4b2]' : 'text-[#6e7681]'}`}>
+                    {s.items}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="p-3.5 sm:p-4 space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <div className="relative sm:col-span-6">
+            <div className={`relative ${subTab === 'news' ? 'sm:col-span-9' : 'sm:col-span-6'}`}>
               <Search className="h-3.5 w-3.5 text-[#6e7681] absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -433,23 +462,7 @@ export function NewswireView({
               )}
             </div>
 
-            {subTab === 'news' ? (
-              <select
-                aria-label="Filter by news outlet"
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                className="sm:col-span-3 rounded border border-[#242933] bg-[#0f1217] px-2.5 py-2 text-xs text-[#d0d7de] focus:border-[#58a6ff] focus:outline-none"
-              >
-                <option value="">
-                  {t(lang, 'allOutlets')} ({newsSources.length})
-                </option>
-                {newsSources.map((s) => (
-                  <option key={s.source} value={s.source}>
-                    {s.source_name} ({s.items})
-                  </option>
-                ))}
-              </select>
-            ) : (
+            {subTab === 'tweets' && (
               <select
                 aria-label="Filter by X account"
                 value={tweetHandleFilter}
@@ -550,7 +563,7 @@ export function NewswireView({
               {t(lang, 'noTweetsMatch')}
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3">
               {filteredTweets.map((tweet) => (
                 <TweetCard key={tweet.id} tweet={tweet} onOpenImage={onOpenImage} />
               ))}

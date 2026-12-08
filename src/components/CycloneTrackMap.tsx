@@ -26,6 +26,7 @@ interface CycloneTrackMapProps {
   kaani: KaaniResponse | null;
   lang: LangMode;
   speedUnit: SpeedUnit;
+  now: number;
   selectedDay: number | null;
   onSelectDay: (day: number) => void;
 }
@@ -54,6 +55,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   kaani,
   lang,
   speedUnit,
+  now,
   selectedDay,
   onSelectDay,
 }: CycloneTrackMapProps) {
@@ -94,6 +96,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
       storm={storm}
       points={kaani?.points ?? []}
       speedUnit={speedUnit}
+      now={now}
       activeDay={activeDay}
       activeStationName={activeStation?.name ?? null}
       onSelectDay={onSelectDay}
@@ -157,6 +160,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                   storm={storm}
                   points={kaani?.points ?? []}
                   speedUnit={speedUnit}
+                  now={now}
                   activeDay={activeDay}
                   activeStationName={activeStation?.name ?? null}
                   onSelectDay={onSelectDay}

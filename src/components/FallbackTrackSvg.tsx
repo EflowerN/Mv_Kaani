@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
+import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
 
 interface FallbackTrackSvgProps {
   storm: KaaniStorm | null;
   points: KaaniPoint[];
   speedUnit: SpeedUnit;
+  now: number;
   activeDay: number | null;
   activeStationName: string | null;
   onSelectDay: (day: number) => void;
@@ -81,6 +83,7 @@ export function FallbackTrackSvg({
   storm,
   points,
   speedUnit,
+  now,
   activeDay,
   activeStationName,
   onSelectDay,
@@ -97,6 +100,8 @@ export function FallbackTrackSvg({
 
   const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
   const peakDays = new Set(storm?.peak ?? []);
+  const todayDay = mvtDayProgress(now).day;
+  const nowPos = estimateNowPosition(track, now);
 
   const conePolygon = useMemo(() => {
     if (track.length < 2) return '';
@@ -153,12 +158,20 @@ export function FallbackTrackSvg({
                 y1={y}
                 x2={SVG_W}
                 y2={y}
-                stroke={lat === 0 ? '#2b3648' : '#171f2b'}
-                strokeDasharray={lat === 0 ? '5 4' : undefined}
-                strokeWidth={1}
+                stroke={lat === 0 ? '#8696ab' : '#171f2b'}
+                strokeOpacity={lat === 0 ? 0.7 : 1}
+                strokeDasharray={lat === 0 ? '6 4' : undefined}
+                strokeWidth={lat === 0 ? 1.2 : 1}
               />
-              <text x={8} y={y - 4} fill="#526072" fontSize="10" fontFamily="sans-serif">
-                {lat === 0 ? '0°' : `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`}
+              <text
+                x={8}
+                y={y - 4}
+                fill={lat === 0 ? '#aab6c5' : '#526072'}
+                fontSize="10"
+                fontFamily="sans-serif"
+                letterSpacing={lat === 0 ? '0.04em' : undefined}
+              >
+                {lat === 0 ? 'EQUATOR 0°' : `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`}
               </text>
             </g>
           );
@@ -286,12 +299,12 @@ export function FallbackTrackSvg({
           );
         })}
 
-        {track.map((pt, idx) => {
+        {track.map((pt) => {
           const [cx, cy] = project(pt.lat, pt.lon);
-          const isCurrent = storm?.current?.day === pt.day || idx === 0;
           const isPeak = peakDays.has(pt.day);
           const isSelected = pt.day === activeDay;
-          const fill = isPeak ? '#ef4444' : isCurrent ? '#ffffff' : '#f97316';
+          const isPast = pt.day < todayDay;
+          const fill = isPeak ? '#ef4444' : '#f97316';
           return (
             <g
               key={`n-${pt.day}`}
@@ -301,7 +314,15 @@ export function FallbackTrackSvg({
               {isSelected && (
                 <circle cx={cx} cy={cy} r={11.5} fill="none" stroke="#ffffff" strokeWidth={1.8} />
               )}
-              <circle cx={cx} cy={cy} r={isCurrent ? 6.5 : 5.5} fill={fill} stroke="#0a1019" strokeWidth={2} />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={5.5}
+                fill={fill}
+                fillOpacity={isPast ? 0.5 : 1}
+                stroke="#0a1019"
+                strokeWidth={2}
+              />
               <g transform={`translate(${cx}, ${cy - 17})`}>
                 <rect
                   x={-23}
@@ -328,6 +349,31 @@ export function FallbackTrackSvg({
             </g>
           );
         })}
+
+        {nowPos &&
+          (() => {
+            const [cx, cy] = project(nowPos.lat, nowPos.lon);
+            return (
+              <g pointerEvents="none">
+                <circle cx={cx} cy={cy} r={13} fill="#ffffff" fillOpacity={0.16} />
+                <circle cx={cx} cy={cy} r={6.5} fill="#ffffff" stroke="#0a1019" strokeWidth={2.2} />
+                <text
+                  x={cx}
+                  y={cy + 24}
+                  textAnchor="middle"
+                  fill="#ffffff"
+                  fontSize="10"
+                  fontWeight="600"
+                  fontFamily="sans-serif"
+                  stroke="#0a1019"
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                >
+                  Now
+                </text>
+              </g>
+            );
+          })()}
       </svg>
     </div>
   );

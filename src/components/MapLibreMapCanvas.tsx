@@ -5,6 +5,7 @@ import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
+import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
 
 // Vite pre-bundles maplibre-gl, which breaks its default import.meta.url-relative
 // worker lookup; without a worker, GeoJSON sources never load and no overlays draw.
@@ -25,6 +26,7 @@ interface OverlayGeoJson {
   track: GeoJsonData;
   stations: GeoJsonData;
   nodes: GeoJsonData;
+  now: GeoJsonData;
 }
 
 export interface MapLibreCanvasHandle {
@@ -35,6 +37,7 @@ interface MapLibreMapCanvasProps {
   storm: KaaniStorm | null;
   points: KaaniPoint[];
   speedUnit: SpeedUnit;
+  now: number;
   activeDay: number | null;
   activeStationName: string | null;
   onSelectDay: (day: number) => void;
@@ -82,6 +85,21 @@ function buildConeRing(
   return ring;
 }
 
+// Densified so the line stays smooth under any projection
+const EQUATOR_GEOJSON: GeoJsonData = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates: Array.from({ length: 73 }, (_, i) => [-180 + i * 5, 0]),
+      },
+    },
+  ],
+};
+
 function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
   return {
     version: 8,
@@ -101,12 +119,14 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
         ],
         tileSize: 256,
       },
+      'kaani-equator': { type: 'geojson', data: EQUATOR_GEOJSON },
       'kaani-cone': { type: 'geojson', data: initial.cone },
       'kaani-circles': { type: 'geojson', data: initial.circles },
       'kaani-sightline': { type: 'geojson', data: initial.sightline },
       'kaani-track': { type: 'geojson', data: initial.track },
       'kaani-stations': { type: 'geojson', data: initial.stations },
       'kaani-nodes': { type: 'geojson', data: initial.nodes },
+      'kaani-now': { type: 'geojson', data: initial.now },
     },
     layers: [
       {
@@ -124,6 +144,17 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
         minzoom: 0,
         maxzoom: 14,
         paint: { 'raster-opacity': 0.72 },
+      },
+      {
+        id: 'kaani-equator-line',
+        type: 'line',
+        source: 'kaani-equator',
+        paint: {
+          'line-color': '#e2e8f0',
+          'line-width': 1.2,
+          'line-opacity': 0.6,
+          'line-dasharray': [6, 4],
+        },
       },
       {
         id: 'kaani-cone-fill',
@@ -217,8 +248,26 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
         paint: {
           'circle-radius': ['get', 'radius'],
           'circle-color': ['get', 'color'],
+          'circle-opacity': ['case', ['==', ['get', 'past'], 1], 0.5, 1],
           'circle-stroke-color': '#090d14',
           'circle-stroke-width': 2.2,
+        },
+      },
+      {
+        id: 'kaani-now-halo',
+        type: 'circle',
+        source: 'kaani-now',
+        paint: { 'circle-radius': 16, 'circle-color': '#ffffff', 'circle-opacity': 0.18 },
+      },
+      {
+        id: 'kaani-now-dot',
+        type: 'circle',
+        source: 'kaani-now',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': '#ffffff',
+          'circle-stroke-color': '#090d14',
+          'circle-stroke-width': 2.4,
         },
       },
     ],
@@ -231,6 +280,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
       storm,
       points,
       speedUnit,
+      now,
       activeDay,
       activeStationName,
       onSelectDay,
@@ -254,6 +304,8 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
     );
 
     const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
+    const todayDay = mvtDayProgress(now).day;
+    const nowPos = useMemo(() => estimateNowPosition(track, now), [track, now]);
 
     const bounds = useMemo(() => {
       const b = new maplibregl.LngLatBounds();
@@ -336,16 +388,16 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         },
         nodes: {
           type: 'FeatureCollection',
-          features: track.map((pt, idx) => {
-            const isCurrent = storm?.current?.day === pt.day || idx === 0;
+          features: track.map((pt) => {
             const isPeak = peakDays.has(pt.day);
             return {
               type: 'Feature',
               properties: {
                 day: pt.day,
                 selected: pt.day === activeDay ? 1 : 0,
-                color: isPeak ? '#ef4444' : isCurrent ? '#ffffff' : '#f97316',
-                radius: isCurrent ? 8 : 6.5,
+                past: pt.day < todayDay ? 1 : 0,
+                color: isPeak ? '#ef4444' : '#f97316',
+                radius: 6.5,
               },
               geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] },
             };
@@ -370,8 +422,20 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
               };
             }),
         },
+        now: {
+          type: 'FeatureCollection',
+          features: nowPos
+            ? [
+                {
+                  type: 'Feature',
+                  properties: {},
+                  geometry: { type: 'Point', coordinates: [nowPos.lon, nowPos.lat] },
+                },
+              ]
+            : [],
+        },
       };
-    }, [track, storm, points, activeDay, activeTrackPoint, activeStationName]);
+    }, [track, storm, points, activeDay, activeTrackPoint, activeStationName, todayDay, nowPos]);
 
     const overlaysRef = useRef(overlays);
     overlaysRef.current = overlays;
@@ -390,6 +454,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         ['kaani-track', data.track],
         ['kaani-stations', data.stations],
         ['kaani-nodes', data.nodes],
+        ['kaani-now', data.now],
       ];
       for (const [id, geo] of entries) {
         try {
@@ -464,8 +529,20 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
             .addTo(map);
           markersRef.current.push(marker);
         }
+
+        // "Now" tag sits below the estimated-position dot so it never collides with day pills
+        if (nowPos) {
+          const nowEl = document.createElement('div');
+          nowEl.textContent = 'Now';
+          nowEl.style.cssText =
+            'pointer-events:none;white-space:nowrap;color:#ffffff;font-family:IBM Plex Sans,sans-serif;font-size:11px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,0.95);margin-top:13px;';
+          const marker = new maplibregl.Marker({ element: nowEl, anchor: 'top' })
+            .setLngLat([nowPos.lon, nowPos.lat])
+            .addTo(map);
+          markersRef.current.push(marker);
+        }
       },
-      [points, track, activeDay, activeStationName, speedUnit],
+      [points, track, activeDay, activeStationName, speedUnit, nowPos],
     );
 
     const syncMarkersRef = useRef(syncMarkers);
@@ -525,6 +602,22 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         syncMarkersRef.current(map);
       });
 
+      // Equator label pinned to the left edge of the view, riding on the line
+      const equatorEl = document.createElement('div');
+      equatorEl.textContent = 'Equator 0°';
+      equatorEl.style.cssText =
+        'pointer-events:none;white-space:nowrap;color:#e2e8f0;font-family:IBM Plex Sans,sans-serif;font-size:10px;font-weight:500;letter-spacing:0.04em;text-transform:uppercase;text-shadow:0 1px 2px rgba(0,0,0,0.9);margin:0 0 3px 8px;opacity:0.85;';
+      const equatorLabel = new maplibregl.Marker({ element: equatorEl, anchor: 'bottom-left' })
+        .setLngLat([0, 0])
+        .addTo(map);
+      const placeEquatorLabel = () => {
+        const y = map.project([map.getCenter().lng, 0]).y;
+        equatorLabel.setLngLat(map.unproject([0, y]));
+      };
+      placeEquatorLabel();
+      map.on('move', placeEquatorLabel);
+      map.on('resize', placeEquatorLabel);
+
       const canvas = map.getCanvas();
       const onContextLost = (e: Event) => {
         e.preventDefault();
@@ -574,6 +667,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         canvas.removeEventListener('webglcontextlost', onContextLost);
         for (const m of markersRef.current) m.remove();
         markersRef.current = [];
+        equatorLabel.remove();
         map.remove();
         mapRef.current = null;
         hasFitBoundsRef.current = false;

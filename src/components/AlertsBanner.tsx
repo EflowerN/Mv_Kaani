@@ -1,7 +1,13 @@
 import { AlertTriangle, CheckCircle2, Clock, MapPin } from 'lucide-react';
 import type { LangMode, MetAlert } from '../types/api';
-import { alertLevelStyle, formatMvtTime } from '../utils/format';
+import { alertLevelStyle, formatMvtTime, formatRelativeTime } from '../utils/format';
 import { t } from '../utils/i18n';
+
+function alertInEffect(onsetAt: string | null, expiresAt: string): boolean {
+  const now = Date.now();
+  const onset = onsetAt ? Date.parse(onsetAt) : NaN;
+  return (Number.isNaN(onset) || onset <= now) && Date.parse(expiresAt) > now;
+}
 
 interface AlertsBannerProps {
   alerts: MetAlert[];
@@ -66,15 +72,26 @@ export function AlertsBanner({
                 </span>
                 {alert.type && <span className="text-xs text-[#9aa4b2]">{alert.type}</span>}
               </div>
-              {(alert.onset_at || alert.expires_at) && (
-                <span dir="ltr" className="inline-flex items-center gap-1 num text-[11px] text-[#9aa4b2]">
-                  <Clock className="h-3.5 w-3.5 text-[#7d8590]" />
-                  {alert.onset_at ? formatMvtTime(alert.onset_at, { withDate: true }) : ''}
-                  {alert.expires_at
-                    ? ` – ${formatMvtTime(alert.expires_at, { withDate: true })} MVT`
-                    : ''}
-                </span>
-              )}
+              {(alert.onset_at || alert.expires_at) &&
+                (alert.expires_at && alertInEffect(alert.onset_at, alert.expires_at) ? (
+                  // Already started: the end time is what matters
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#9aa4b2]">
+                    <Clock className="h-3.5 w-3.5 text-[#7d8590]" />
+                    <span>{t(lang, 'alertUntil')}</span>
+                    <span dir="ltr" className="num">
+                      {formatMvtTime(alert.expires_at, { withDate: true })} MVT ·{' '}
+                      {formatRelativeTime(alert.expires_at)}
+                    </span>
+                  </span>
+                ) : (
+                  <span dir="ltr" className="inline-flex items-center gap-1 num text-[11px] text-[#9aa4b2]">
+                    <Clock className="h-3.5 w-3.5 text-[#7d8590]" />
+                    {alert.onset_at ? formatMvtTime(alert.onset_at, { withDate: true }) : ''}
+                    {alert.expires_at
+                      ? ` – ${formatMvtTime(alert.expires_at, { withDate: true })} MVT`
+                      : ''}
+                  </span>
+                ))}
             </div>
 
             {title && (

@@ -1,16 +1,108 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 const API_TARGET = 'https://toxiq.xyz/app/holhi-roalhi/api';
 
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss()],
-  build: {
-    target: ['es2020', 'safari15'],
-    cssTarget: 'safari15',
-  },
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      // Show an in-app "update available" prompt instead of silently swapping versions
+      registerType: 'prompt',
+      includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
+      manifest: {
+        id: './',
+        name: 'MV Kaani — Cyclone Status',
+        short_name: 'MV Kaani',
+        description:
+          'Live Cyclone Kaani track, Maldives weather alerts, official NDMA/Met updates, news and emergency hotlines.',
+        start_url: './',
+        scope: './',
+        display: 'standalone',
+        background_color: '#0d0f12',
+        theme_color: '#0d0f12',
+        lang: 'en',
+        categories: ['weather', 'news'],
+        icons: [
+          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
+          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'maskable-icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+        ],
+      },
+      workbox: {
+        // App shell, lazy MapLibre chunk and its worker are all precached for offline use
+        globPatterns: ['**/*.{js,mjs,css,html,woff2,png,svg,ico}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        navigateFallback: 'index.html',
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            // API (direct upstream in prod, /api proxy on localhost): fresh when online, cached offline
+            urlPattern: ({ url }) =>
+              (url.origin === 'https://toxiq.xyz' || url.pathname.startsWith('/api/')) &&
+              /\/(v1\/|health$)/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'kaani-api',
+              networkTimeoutSeconds: 8,
+              expiration: { maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Esri satellite + label tiles rarely change
+            urlPattern: ({ url }) => url.origin === 'https://server.arcgisonline.com',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'kaani-map-tiles',
+              expiration: { maxEntries: 800, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === 'https://fonts.googleapis.com',
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'kaani-font-css' },
+          },
+          {
+            urlPattern: ({ url }) => url.origin === 'https://fonts.gstatic.com',
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'kaani-font-files',
+              expiration: { maxEntries: 30, maxAgeSeconds: 365 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // News thumbnails and tweet media from third-party hosts
+            urlPattern: ({ request, sameOrigin }) =>
+              !sameOrigin && request.destination === 'image',
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'kaani-images',
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 7 * 24 * 60 * 60,
+                // Opaque responses are padded heavily in quota accounting
+                purgeOnQuotaError: true,
+              },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
+      },
+    }),
+  ],
   server: {
     port: 5173,
     proxy: {

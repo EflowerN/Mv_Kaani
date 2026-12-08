@@ -31,7 +31,7 @@ const EN = {
   bearing: 'Bearing',
   pressure: 'Pressure',
   fiveDayGustRain: '5-Day Max Gust & Rain',
-  currentPosition: 'Current position',
+  currentPosition: 'Now (estimated)',
   forecastTrack: 'Forecast track',
   peakImpact: 'Peak impact',
   uncertaintyCone: 'Uncertainty cone',
@@ -111,6 +111,14 @@ const EN = {
   volunteerBannerBody: 'Local councils, Maldivian Red Crescent, and response teams are registering volunteers.',
   volunteerCta: 'Volunteer',
   programs: 'programs',
+  offlineTitle: 'You are offline',
+  offlineBody: 'Showing saved data',
+  dataAsOf: 'as of',
+  updateAvailable: 'A new version of MV Kaani is available',
+  updateReload: 'Update',
+  updateLater: 'Later',
+  offlineReady: 'MV Kaani is ready to work offline',
+  alertUntil: 'In effect until',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -224,6 +232,14 @@ const DV: Record<keyof typeof EN, string> = {
   volunteerBannerBody: 'ކައުންސިލްތަކާއި މޯލްޑިވިއަން ރެޑް ކްރެސެންޓް އަދި އިމަޖެންސީ ޓީމުތަކުން ވޮލަންޓިއަރުން ހޯދަނީ.',
   volunteerCta: 'ވޮލަންޓިއަރ',
   programs: 'ފޯމު',
+  offlineTitle: 'އިންޓަނެޓާ ގުޅިފައެއް ނުވޭ',
+  offlineBody: 'ފެންނަނީ ރައްކާކޮށްފައިވާ މަޢުލޫމާތު',
+  dataAsOf: 'އަޕްޑޭޓް',
+  updateAvailable: 'އެމްވީ ކާނީގެ އާ ވަރޝަނެއް ލިބެން އެބަހުއްޓެވެ',
+  updateReload: 'އަޕްޑޭޓް',
+  updateLater: 'ފަހުން',
+  offlineReady: 'އިންޓަނެޓް ނެތަސް އެމްވީ ކާނީ ބޭނުންކުރެވޭނެ',
+  alertUntil: 'ނިމޭނީ',
 };
 
 export type CopyKey = keyof typeof EN;

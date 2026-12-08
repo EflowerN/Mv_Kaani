@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CloudOff,
   CloudSun,
   Compass,
   Newspaper,
@@ -15,6 +16,7 @@ import { CycloneTrackMap } from './components/CycloneTrackMap';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HotlinesModal } from './components/HotlinesModal';
 import { NewsCard, NewswireView, TweetCard } from './components/NewswireView';
+import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
 import { ResourcesStatusView } from './components/ResourcesStatusView';
 import { SeverityTimeline } from './components/SeverityTimeline';
 import { VolunteerBanner } from './components/VolunteerBanner';
@@ -32,10 +34,45 @@ import type {
   TweetItem,
   VolunteerItem,
 } from './types/api';
-import { formatMvtTime } from './utils/format';
+import { formatMvtTime, formatRelativeTime } from './utils/format';
+import { defaultStormDay, mvtDayProgress } from './utils/stormClock';
 import { t } from './utils/i18n';
 
 type TabId = 'overview' | 'weather' | 'news' | 'services';
+
+// Last good API snapshot, so the app paints instantly and still works with no connection
+const SNAPSHOT_KEY = 'mv-kaani-snapshot-v1';
+
+interface CachedSnapshot {
+  health?: HealthResponse;
+  kaani?: KaaniResponse;
+  met?: MetResponse;
+  news?: NewsItem[];
+  tweets?: TweetItem[];
+  hotlines?: Hotline[];
+  sims?: Sim[];
+  volunteers?: VolunteerItem[];
+  sources?: SourceStatus[];
+}
+
+function readSnapshot(): CachedSnapshot {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    return raw ? (JSON.parse(raw) as CachedSnapshot) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSnapshot(snapshot: CachedSnapshot) {
+  try {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // ignore quota / private-mode storage failures
+  }
+}
+
+const initialSnapshot = readSnapshot();
 
 const VALID_TABS: TabId[] = ['overview', 'weather', 'news', 'services'];
 
@@ -67,24 +104,30 @@ export default function App() {
     }
   });
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  // Coarse clock driving "today" and the interpolated storm position
+  const [now, setNow] = useState(() => Date.now());
   const [hotlinesOpen, setHotlinesOpen] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [kaani, setKaani] = useState<KaaniResponse | null>(null);
-  const [met, setMet] = useState<MetResponse | null>(null);
-  const [latestNews, setLatestNews] = useState<NewsItem[]>([]);
-  const [latestTweets, setLatestTweets] = useState<TweetItem[]>([]);
-  const [hotlines, setHotlines] = useState<Hotline[]>([]);
-  const [sims, setSims] = useState<Sim[]>([]);
-  const [volunteers, setVolunteers] = useState<VolunteerItem[]>([]);
-  const [sources, setSources] = useState<SourceStatus[]>([]);
+  const [health, setHealth] = useState<HealthResponse | null>(initialSnapshot.health ?? null);
+  const [kaani, setKaani] = useState<KaaniResponse | null>(initialSnapshot.kaani ?? null);
+  const [met, setMet] = useState<MetResponse | null>(initialSnapshot.met ?? null);
+  const [latestNews, setLatestNews] = useState<NewsItem[]>(initialSnapshot.news ?? []);
+  const [latestTweets, setLatestTweets] = useState<TweetItem[]>(initialSnapshot.tweets ?? []);
+  const [hotlines, setHotlines] = useState<Hotline[]>(initialSnapshot.hotlines ?? []);
+  const [sims, setSims] = useState<Sim[]>(initialSnapshot.sims ?? []);
+  const [volunteers, setVolunteers] = useState<VolunteerItem[]>(
+    initialSnapshot.volunteers ?? [],
+  );
+  const [sources, setSources] = useState<SourceStatus[]>(initialSnapshot.sources ?? []);
+  const [online, setOnline] = useState(() => navigator.onLine);
 
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(!initialSnapshot.kaani);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fingerprintsRef = useRef<Record<string, string>>({});
+  const snapshotRef = useRef<CachedSnapshot>(initialSnapshot);
   const pendingScrollIdRef = useRef<string | null>(null);
 
   const switchTab = (next: TabId, scrollToId?: string) => {
@@ -191,7 +234,6 @@ export default function App() {
 
       if (rKaani.status === 'fulfilled') {
         updateIfChanged('kaani', rKaani.value, setKaani);
-        setSelectedDay((prev) => prev ?? rKaani.value.storm?.current?.day ?? null);
         successCount++;
       } else errors.push(rKaani.reason?.message || 'kaani');
 
@@ -234,6 +276,18 @@ export default function App() {
         setLoadError(`Unable to reach API (${errors[0] || 'network error'}).`);
       } else {
         setLoadError(null);
+        const next = { ...snapshotRef.current };
+        if (rHealth.status === 'fulfilled') next.health = rHealth.value;
+        if (rKaani.status === 'fulfilled') next.kaani = rKaani.value;
+        if (rMet.status === 'fulfilled') next.met = rMet.value;
+        if (rNews.status === 'fulfilled') next.news = rNews.value.items;
+        if (rTweets.status === 'fulfilled') next.tweets = rTweets.value.items;
+        if (rHotlines.status === 'fulfilled') next.hotlines = rHotlines.value.hotlines;
+        if (rSims.status === 'fulfilled') next.sims = rSims.value.sims;
+        if (rVolunteers.status === 'fulfilled') next.volunteers = rVolunteers.value.volunteers;
+        if (rSources.status === 'fulfilled') next.sources = rSources.value.sources;
+        snapshotRef.current = next;
+        writeSnapshot(next);
       }
 
       setInitialLoading(false);
@@ -247,6 +301,29 @@ export default function App() {
     const interval = setInterval(() => loadSnapshot(false), 60_000);
     return () => clearInterval(interval);
   }, [loadSnapshot]);
+
+  // Track connectivity and pull fresh data as soon as the connection returns
+  useEffect(() => {
+    const goOnline = () => {
+      setOnline(true);
+      loadSnapshot(false);
+    };
+    const goOffline = () => setOnline(false);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const todayDay = mvtDayProgress(now).day;
+  const activeDay = selectedDay ?? defaultStormDay(kaani, now);
 
   const activeAlertCount = (met?.alerts ?? []).filter((a) => a.active).length;
 
@@ -381,7 +458,30 @@ export default function App() {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6 space-y-5">
-        {loadError && (
+        {!online && (
+          <div
+            role="status"
+            className="rounded-lg border border-[#d9a336]/40 bg-[#1b1810] px-3.5 py-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+          >
+            <CloudOff className="h-3.5 w-3.5 shrink-0 text-[#e0b456]" />
+            <span className="font-semibold text-[#f0d28a]">{t(lang, 'offlineTitle')}</span>
+            <span className="text-[#b9a77a]">
+              · {t(lang, 'offlineBody')}
+              {health?.last_successful_poll_at && (
+                <>
+                  {' '}
+                  {t(lang, 'dataAsOf')}{' '}
+                  <span dir="ltr" className="num">
+                    {formatMvtTime(health.last_successful_poll_at, { withDate: true })} MVT (
+                    {formatRelativeTime(health.last_successful_poll_at)})
+                  </span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+
+        {loadError && online && (
           <div className="rounded-lg border border-[#d94848]/40 bg-[#1c1315] p-3.5 flex items-center justify-between gap-3 text-xs text-[#f28b8b]">
             <span>{loadError}</span>
             <button
@@ -422,7 +522,8 @@ export default function App() {
                     kaani={kaani}
                     lang={lang}
                     speedUnit={speedUnit}
-                    selectedDay={selectedDay}
+                    now={now}
+                    selectedDay={activeDay}
                     onSelectDay={setSelectedDay}
                   />
                 </ErrorBoundary>
@@ -431,7 +532,8 @@ export default function App() {
                   storm={kaani?.storm ?? null}
                   lang={lang}
                   speedUnit={speedUnit}
-                  selectedDay={selectedDay}
+                  selectedDay={activeDay}
+                  todayDay={todayDay}
                   onSelectDay={setSelectedDay}
                 />
 
@@ -600,6 +702,8 @@ export default function App() {
           </>
         )}
       </main>
+
+      <PwaUpdatePrompt lang={lang} />
 
       {/* Fixed Mobile-First Bottom Navigation Bar */}
       <nav
