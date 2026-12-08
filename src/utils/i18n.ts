@@ -96,6 +96,9 @@ const EN = {
   sourcesTitle: 'Sources',
   feeds: 'feeds',
   retry: 'Retry',
+  mapDark: 'Dark',
+  mapSatellite: 'Satellite',
+  resetView: 'Reset',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -194,6 +197,9 @@ const DV: Record<keyof typeof EN, string> = {
   sourcesTitle: 'މަޞްދަރުތައް',
   feeds: 'މަޞްދަރު',
   retry: 'އަލުން މަސައްކަތްކުރޭ',
+  mapDark: 'ޗާޓު',
+  mapSatellite: 'ސެޓެލައިޓް',
+  resetView: 'ރީސެޓް',
 };
 
 export type CopyKey = keyof typeof EN;

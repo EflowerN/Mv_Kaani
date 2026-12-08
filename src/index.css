@@ -111,3 +111,93 @@ html[dir='rtl'] .font-display {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Grounded dark styling for Leaflet controls, tooltips, and z-index discipline */
+.leaflet-container {
+  background: #0c1016;
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+.leaflet-pane,
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 10 !important;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid #242933 !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  overflow: hidden;
+}
+
+.leaflet-control-zoom a {
+  background-color: #13161b !important;
+  color: #c9d1d9 !important;
+  border-bottom: 1px solid #242933 !important;
+  width: 28px !important;
+  height: 28px !important;
+  line-height: 26px !important;
+  font-size: 14px !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: #1e242d !important;
+  color: #ffffff !important;
+}
+
+.leaflet-control-zoom a:last-child {
+  border-bottom: none !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(13, 15, 18, 0.78) !important;
+  color: #6e7681 !important;
+  font-size: 10px !important;
+  padding: 1px 6px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #8b949e !important;
+}
+
+.kaani-day-tooltip {
+  background: #13161b !important;
+  border: 1px solid #2d3442 !important;
+  color: #e6e9ee !important;
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+.kaani-day-tooltip::before {
+  display: none !important;
+}
+
+.kaani-day-tooltip-active {
+  background: #1f252f !important;
+  border-color: #8b949e !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+.kaani-station-tooltip {
+  background: rgba(13, 15, 18, 0.88) !important;
+  border: 1px solid #242933 !important;
+  color: #c9d1d9 !important;
+  font-family: var(--font-sans) !important;
+  font-variant-numeric: tabular-nums !important;
+  font-size: 11px !important;
+  padding: 2px 6px !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+.kaani-station-tooltip::before {
+  display: none !important;
+}

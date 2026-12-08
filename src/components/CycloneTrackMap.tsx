@@ -1,4 +1,6 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import L from 'leaflet';
+import { ExternalLink, LocateFixed } from 'lucide-react';
 import type { KaaniPoint, KaaniResponse, KaaniTrackPoint, LangMode } from '../types/api';
 import {
   degToCompass,
@@ -17,81 +19,37 @@ interface CycloneTrackMapProps {
   onSelectDay: (day: number) => void;
 }
 
-const SVG_W = 860;
-const SVG_H = 510;
-const MIN_LON = 70.6;
-const MAX_LON = 84.4;
-const MIN_LAT = -2.2;
-const MAX_LAT = 8.4;
-
-function project(lat: number, lon: number): [number, number] {
-  const x = ((lon - MIN_LON) / (MAX_LON - MIN_LON)) * SVG_W;
-  const y = ((MAX_LAT - lat) / (MAX_LAT - MIN_LAT)) * SVG_H;
-  return [x, y];
-}
-
-function degRadiusPx(deg: number): number {
-  const pxPerLon = SVG_W / (MAX_LON - MIN_LON);
-  return deg * pxPerLon;
-}
-
-const SRI_LANKA_COORDS: [number, number][] = [
-  [9.8, 80.2],
-  [9.2, 80.8],
-  [8.6, 81.25],
-  [7.7, 81.75],
-  [6.8, 81.85],
-  [6.0, 80.85],
-  [5.95, 80.2],
-  [6.9, 79.85],
-  [7.9, 79.75],
-  [8.9, 79.9],
-  [9.6, 79.95],
-];
-
-const SOUTH_INDIA_COORDS: [number, number][] = [
-  [8.6, 76.6],
-  [8.08, 77.55],
-  [8.5, 78.15],
-  [9.2, 79.05],
-  [9.4, 78.6],
-  [9.8, 76.2],
-];
-
-const MALDIVES_ATOLLS: { lat: number; lon: number; rx: number; ry: number }[] = [
-  { lat: 6.95, lon: 73.0, rx: 4, ry: 8 },
-  { lat: 6.62, lon: 73.07, rx: 4, ry: 9 },
-  { lat: 6.2, lon: 73.15, rx: 4, ry: 8 },
-  { lat: 5.8, lon: 73.28, rx: 5, ry: 7 },
-  { lat: 5.6, lon: 72.95, rx: 5, ry: 10 },
-  { lat: 5.15, lon: 72.98, rx: 6, ry: 7 },
-  { lat: 5.4, lon: 73.45, rx: 5, ry: 6 },
-  { lat: 4.45, lon: 73.5, rx: 6, ry: 13 },
-  { lat: 3.95, lon: 73.42, rx: 4, ry: 6 },
-  { lat: 3.85, lon: 72.85, rx: 6, ry: 14 },
-  { lat: 3.45, lon: 73.48, rx: 5, ry: 6 },
-  { lat: 3.2, lon: 72.95, rx: 4, ry: 6 },
-  { lat: 2.85, lon: 72.95, rx: 4, ry: 6 },
-  { lat: 2.95, lon: 73.52, rx: 5, ry: 7 },
-  { lat: 2.35, lon: 73.12, rx: 6, ry: 7 },
-  { lat: 1.92, lon: 73.42, rx: 6, ry: 8 },
-  { lat: 0.55, lon: 73.22, rx: 9, ry: 13 },
-  { lat: -0.3, lon: 73.42, rx: 2.5, ry: 2.5 },
-  { lat: -0.63, lon: 73.16, rx: 4.5, ry: 4 },
-];
+type TileStyle = 'dark' | 'satellite';
 
 const MALE_LAT = 4.175;
 const MALE_LON = 73.509;
+const METERS_PER_DEG = 111_320;
+const ZOOM_EARTH_URL =
+  'https://zoom.earth/places/maldives/male/#overlays=labels:off,lines:off';
 
-function coordsToPath(coords: [number, number][]): string {
-  return (
-    coords
-      .map(([lat, lon], idx) => {
-        const [x, y] = project(lat, lon);
-        return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ') + ' Z'
-  );
+// Build a smooth geographic uncertainty cone polygon around the track points
+function buildConeLatLngs(
+  track: (KaaniTrackPoint & { lat: number; lon: number; day: number })[],
+): [number, number][] {
+  if (track.length < 2) return [];
+  const upper: [number, number][] = [];
+  const lower: [number, number][] = [];
+
+  for (let i = 0; i < track.length; i++) {
+    const cur = track[i];
+    const prev = track[Math.max(0, i - 1)];
+    const next = track[Math.min(track.length - 1, i + 1)];
+    const dLon = next.lon - prev.lon;
+    const dLat = next.lat - prev.lat;
+    const len = Math.hypot(dLon, dLat) || 1;
+    // Perpendicular unit vector in degree space
+    const ux = -dLat / len;
+    const uy = dLon / len;
+    const r = cur.uncertainty_deg ?? 0.25;
+    upper.push([cur.lat + uy * r, cur.lon + ux * r]);
+    lower.unshift([cur.lat - uy * r, cur.lon - ux * r]);
+  }
+  return [...upper, ...lower];
 }
 
 export const CycloneTrackMap = memo(function CycloneTrackMap({
@@ -101,6 +59,13 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   onSelectDay,
 }: CycloneTrackMapProps) {
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
+  const [tileStyle, setTileStyle] = useState<TileStyle>('dark');
+
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const tileLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const overlayLayerGroupRef = useRef<L.LayerGroup | null>(null);
+  const hasFitBoundsRef = useRef(false);
 
   const storm = kaani?.storm ?? null;
   const track = useMemo(
@@ -114,7 +79,6 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
   const activeDay = selectedDay ?? storm?.current?.day ?? track[0]?.day ?? null;
   const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
-
   const activeNote = activeDay !== null ? storm?.day_notes?.[String(activeDay)] : undefined;
   const activeWeekDay =
     activeDay !== null ? storm?.week?.find((w) => w.day === activeDay) : undefined;
@@ -125,53 +89,247 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
     return kaani.points.find((p) => p.name === selectedStation) ?? kaani.points[0] ?? null;
   }, [kaani, selectedStation]);
 
-  const conePolygon = useMemo(() => {
-    if (track.length < 2) return '';
-    const upper: string[] = [];
-    const lower: string[] = [];
-    for (let i = 0; i < track.length; i++) {
-      const cur = track[i];
-      const prev = track[Math.max(0, i - 1)];
-      const next = track[Math.min(track.length - 1, i + 1)];
-      const [cx, cy] = project(cur.lat, cur.lon);
-      const [px, py] = project(prev.lat, prev.lon);
-      const [nx, ny] = project(next.lat, next.lon);
-      const dx = nx - px;
-      const dy = ny - py;
-      const len = Math.hypot(dx, dy) || 1;
-      const ux = -dy / len;
-      const uy = dx / len;
-      const r = degRadiusPx(cur.uncertainty_deg ?? 0.25);
-      upper.push(`${(cx + ux * r).toFixed(1)},${(cy + uy * r).toFixed(1)}`);
-      lower.unshift(`${(cx - ux * r).toFixed(1)},${(cy - uy * r).toFixed(1)}`);
+  const computeBounds = useMemo(() => {
+    const coords: [number, number][] = [];
+    for (const pt of track) coords.push([pt.lat, pt.lon]);
+    for (const st of kaani?.points ?? []) {
+      if (st.latitude !== null && st.longitude !== null) {
+        coords.push([st.latitude, st.longitude]);
+      }
     }
-    return [...upper, ...lower].join(' ');
-  }, [track]);
+    return coords.length > 0 ? L.latLngBounds(coords) : null;
+  }, [track, kaani?.points]);
 
-  const trackLinePoints = useMemo(
-    () =>
-      track
-        .map((pt) => {
-          const [x, y] = project(pt.lat, pt.lon);
-          return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(' '),
-    [track],
-  );
+  // 1. Initialize Leaflet map instance once
+  useEffect(() => {
+    if (!mapContainerRef.current || mapRef.current) return;
+
+    const map = L.map(mapContainerRef.current, {
+      center: [2.8, 77.2],
+      zoom: 5,
+      minZoom: 4,
+      maxZoom: 12,
+      zoomControl: true,
+      scrollWheelZoom: false,
+      attributionControl: true,
+    });
+
+    tileLayerGroupRef.current = L.layerGroup().addTo(map);
+    overlayLayerGroupRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      tileLayerGroupRef.current = null;
+      overlayLayerGroupRef.current = null;
+      hasFitBoundsRef.current = false;
+    };
+  }, []);
+
+  // 2. Swap basemap tiles cleanly when Dark / Satellite changes
+  useEffect(() => {
+    const group = tileLayerGroupRef.current;
+    if (!group) return;
+    group.clearLayers();
+
+    if (tileStyle === 'satellite') {
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Tiles © Esri',
+          maxZoom: 12,
+        },
+      ).addTo(group);
+      L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}{r}.png',
+        {
+          subdomains: 'abcd',
+          maxZoom: 12,
+          opacity: 0.85,
+        },
+      ).addTo(group);
+    } else {
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '© OpenStreetMap · © CARTO',
+        subdomains: 'abcd',
+        maxZoom: 12,
+      }).addTo(group);
+    }
+  }, [tileStyle]);
+
+  // 3. Draw/update Kaani track, uncertainty cone, and Maldives stations
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = overlayLayerGroupRef.current;
+    if (!map || !group) return;
+
+    group.clearLayers();
+    const peakDays = new Set(storm?.peak ?? []);
+
+    // Uncertainty cone envelope
+    const coneCoords = buildConeLatLngs(track);
+    if (coneCoords.length >= 3) {
+      L.polygon(coneCoords, {
+        color: '#d97736',
+        weight: 1,
+        opacity: 0.4,
+        dashArray: '4 4',
+        fillColor: '#d97736',
+        fillOpacity: 0.12,
+        interactive: false,
+      }).addTo(group);
+    }
+
+    // Individual day uncertainty circles (real geodesic meters)
+    for (const pt of track) {
+      const isSelected = pt.day === activeDay;
+      L.circle([pt.lat, pt.lon], {
+        radius: (pt.uncertainty_deg ?? 0.25) * METERS_PER_DEG,
+        color: isSelected ? '#eb9559' : '#8b949e',
+        weight: isSelected ? 1.4 : 0.8,
+        opacity: isSelected ? 0.75 : 0.22,
+        dashArray: isSelected ? undefined : '2 4',
+        fillColor: '#d97736',
+        fillOpacity: isSelected ? 0.14 : 0.03,
+        interactive: false,
+      }).addTo(group);
+    }
+
+    // Distance sightline from active track point to Malé
+    if (activeTrackPoint) {
+      L.polyline(
+        [
+          [activeTrackPoint.lat, activeTrackPoint.lon],
+          [MALE_LAT, MALE_LON],
+        ],
+        {
+          color: '#8b949e',
+          weight: 1.2,
+          opacity: 0.45,
+          dashArray: '3 5',
+          interactive: false,
+        },
+      ).addTo(group);
+    }
+
+    // Main IMD track polyline
+    if (track.length >= 2) {
+      L.polyline(
+        track.map((pt) => [pt.lat, pt.lon] as [number, number]),
+        {
+          color: '#d97736',
+          weight: 2.5,
+          opacity: 0.95,
+          interactive: false,
+        },
+      ).addTo(group);
+    }
+
+    // Tracked Maldives island stations
+    for (const st of kaani?.points ?? []) {
+      if (st.latitude === null || st.longitude === null) continue;
+      const isActive = activeStation?.name === st.name;
+      const isMale = st.name.toLowerCase().includes('male');
+      const wind = st.current?.wind_speed_mph;
+      const label =
+        wind !== null && wind !== undefined
+          ? `${st.name} · ${Math.round(wind)} mph`
+          : st.name;
+
+      const marker = L.circleMarker([st.latitude, st.longitude], {
+        radius: isActive ? 6.5 : isMale ? 5.5 : 4.5,
+        color: '#0d0f12',
+        weight: 1.5,
+        fillColor: isActive ? '#58a6ff' : '#d0d7de',
+        fillOpacity: 1,
+      });
+
+      marker.bindTooltip(label, {
+        direction: 'left',
+        offset: [-8, 0],
+        permanent: isMale || isActive,
+        className: 'kaani-station-tooltip',
+      });
+
+      marker.on('click', () => setSelectedStation(st.name));
+      marker.addTo(group);
+    }
+
+    // Track day nodes (clickable)
+    track.forEach((pt, idx) => {
+      const isCurrent = storm?.current?.day === pt.day || idx === 0;
+      const isPeak = peakDays.has(pt.day);
+      const isSelected = pt.day === activeDay;
+      const fill = isPeak ? '#d94848' : isCurrent ? '#f1f3f5' : '#d97736';
+
+      if (isSelected) {
+        L.circleMarker([pt.lat, pt.lon], {
+          radius: 11,
+          color: '#f1f3f5',
+          weight: 1.4,
+          fillOpacity: 0,
+          interactive: false,
+        }).addTo(group);
+      }
+
+      const node = L.circleMarker([pt.lat, pt.lon], {
+        radius: isCurrent ? 6.5 : 5.5,
+        color: '#0d0f12',
+        weight: 2,
+        fillColor: fill,
+        fillOpacity: 1,
+      });
+
+      node.bindTooltip(`Dec ${pt.day}`, {
+        direction: 'top',
+        offset: [0, -9],
+        permanent: true,
+        className: isSelected
+          ? 'kaani-day-tooltip kaani-day-tooltip-active'
+          : 'kaani-day-tooltip',
+      });
+
+      node.on('click', () => onSelectDay(pt.day));
+      node.addTo(group);
+    });
+
+    // Fit map once when initial bounds arrive
+    if (!hasFitBoundsRef.current && computeBounds) {
+      map.fitBounds(computeBounds, { padding: [42, 42], maxZoom: 6 });
+      hasFitBoundsRef.current = true;
+    }
+  }, [
+    track,
+    storm,
+    kaani?.points,
+    activeDay,
+    activeTrackPoint,
+    activeStation,
+    onSelectDay,
+    computeBounds,
+  ]);
+
+  const handleResetView = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (computeBounds) {
+      map.fitBounds(computeBounds, { padding: [42, 42], maxZoom: 6 });
+    } else {
+      map.setView([2.8, 77.2], 5);
+    }
+  };
 
   const distKm = activeTrackPoint
     ? haversineKm(activeTrackPoint.lat, activeTrackPoint.lon, MALE_LAT, MALE_LON)
     : null;
   const distMiles = distKm !== null ? distKm * 0.621371 : null;
-
-  const latLines = [8, 6, 4, 2, 0, -2];
-  const lonLines = [72, 74, 76, 78, 80, 82, 84];
   const peakDays = new Set(storm?.peak ?? []);
 
   return (
     <section className="surface rounded-lg overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[#242933] px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#242933] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-baseline gap-2.5">
           <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'trackTitle')}</h2>
           {storm?.updated && (
@@ -184,291 +342,69 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-[#8b949e]">
-          {storm?.crossing_opens && storm?.crossing_closes && (
-            <span>
-              {t(lang, 'crossingWindow')}:{' '}
-              <strong dir="ltr" className="font-semibold text-[#e6e9ee] num">
-                Dec {new Date(storm.crossing_opens).getDate()}–
-                {new Date(storm.crossing_closes).getDate()}
-              </strong>
-            </span>
-          )}
-          {kaani?.stale && <span className="text-[#e0b853]">{t(lang, 'staleSnapshot')}</span>}
+        {/* Map layer & Zoom Earth controls */}
+        <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex items-center rounded border border-[#242933] bg-[#0f1217] p-0.5">
+            <button
+              type="button"
+              onClick={() => setTileStyle('dark')}
+              className={`px-2 py-0.5 rounded-sm transition cursor-pointer ${
+                tileStyle === 'dark' ? 'bg-[#222834] text-white font-medium' : 'text-[#8b949e]'
+              }`}
+            >
+              {t(lang, 'mapDark')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTileStyle('satellite')}
+              className={`px-2 py-0.5 rounded-sm transition cursor-pointer ${
+                tileStyle === 'satellite'
+                  ? 'bg-[#222834] text-white font-medium'
+                  : 'text-[#8b949e]'
+              }`}
+            >
+              {t(lang, 'mapSatellite')}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetView}
+            className="inline-flex items-center gap-1 rounded border border-[#242933] bg-[#0f1217] px-2 py-1 text-[#9aa4b2] hover:text-white transition cursor-pointer"
+            title={t(lang, 'resetView')}
+          >
+            <LocateFixed className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t(lang, 'resetView')}</span>
+          </button>
+
+          <a
+            href={ZOOM_EARTH_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded border border-[#242933] bg-[#0f1217] px-2 py-1 text-[#9aa4b2] hover:text-white transition font-sans"
+            title="Open live satellite on Zoom Earth"
+          >
+            <span className="hidden sm:inline">Zoom Earth</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
       </div>
 
-      {/* Main grid: Map + Side Inspector (flips columns automatically in RTL!) */}
+      {/* Main grid: Interactive Leaflet Map + Side Briefing Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* Map (always LTR internally so East/West geography never mirrors) */}
-        <div
-          dir="ltr"
-          className="relative lg:col-span-8 bg-[#0c1016] border-b lg:border-b-0 lg:border-e border-[#242933]"
-        >
-          <svg
-            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-            className="w-full h-auto block select-none"
-            role="img"
-            aria-label="Cyclone Kaani projected track toward the Maldives"
-          >
-            <rect x="0" y="0" width={SVG_W} height={SVG_H} fill="#0c1016" />
-
-            {latLines.map((lat) => {
-              const [, y] = project(lat, MIN_LON);
-              const isEq = lat === 0;
-              return (
-                <g key={`lat-${lat}`}>
-                  <line
-                    x1={0}
-                    y1={y}
-                    x2={SVG_W}
-                    y2={y}
-                    stroke={isEq ? '#2d3748' : '#191e27'}
-                    strokeDasharray={isEq ? '5 4' : undefined}
-                    strokeWidth={1}
-                  />
-                  <text
-                    x={10}
-                    y={y - 5}
-                    fill={isEq ? '#7d8590' : '#4d5562'}
-                    fontSize="10"
-                    fontFamily="IBM Plex Sans, sans-serif"
-                  >
-                    {lat === 0 ? '0° Equator' : `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`}
-                  </text>
-                </g>
-              );
-            })}
-
-            {lonLines.map((lon) => {
-              const [x] = project(MAX_LAT, lon);
-              return (
-                <g key={`lon-${lon}`}>
-                  <line x1={x} y1={0} x2={x} y2={SVG_H} stroke="#191e27" strokeWidth={1} />
-                  <text
-                    x={x + 4}
-                    y={SVG_H - 8}
-                    fill="#4d5562"
-                    fontSize="10"
-                    fontFamily="IBM Plex Sans, sans-serif"
-                  >
-                    {lon}°E
-                  </text>
-                </g>
-              );
-            })}
-
-            <path
-              d={coordsToPath(SOUTH_INDIA_COORDS)}
-              fill="#171c24"
-              stroke="#2a313e"
-              strokeWidth={1}
-            />
-            <path
-              d={coordsToPath(SRI_LANKA_COORDS)}
-              fill="#171c24"
-              stroke="#2a313e"
-              strokeWidth={1}
-            />
-            <text
-              x={project(7.4, 80.7)[0]}
-              y={project(7.4, 80.7)[1]}
-              fill="#6e7681"
-              fontSize="10"
-              fontWeight="600"
-              letterSpacing="1.4"
-              textAnchor="middle"
-              fontFamily="IBM Plex Sans, sans-serif"
-            >
-              SRI LANKA
-            </text>
-
-            <g>
-              {MALDIVES_ATOLLS.map((a, idx) => {
-                const [x, y] = project(a.lat, a.lon);
-                return (
-                  <ellipse
-                    key={idx}
-                    cx={x}
-                    cy={y}
-                    rx={a.rx}
-                    ry={a.ry}
-                    fill="#1a2432"
-                    stroke="#3b4d63"
-                    strokeWidth={1}
-                  />
-                );
-              })}
-              <text
-                x={project(5.1, 71.75)[0]}
-                y={project(5.1, 71.75)[1]}
-                fill="#6e7681"
-                fontSize="10"
-                fontWeight="600"
-                letterSpacing="1.8"
-                textAnchor="middle"
-                fontFamily="IBM Plex Sans, sans-serif"
-              >
-                MALDIVES
-              </text>
-            </g>
-
-            {conePolygon && (
-              <polygon
-                points={conePolygon}
-                fill="rgba(217, 119, 54, 0.10)"
-                stroke="rgba(217, 119, 54, 0.35)"
-                strokeWidth={1}
-                strokeDasharray="4 4"
-              />
-            )}
-            {track.map((pt) => {
-              const [cx, cy] = project(pt.lat, pt.lon);
-              const r = degRadiusPx(pt.uncertainty_deg ?? 0.25);
-              const isSelected = pt.day === activeDay;
-              return (
-                <circle
-                  key={`cone-${pt.day}`}
-                  cx={cx}
-                  cy={cy}
-                  r={r}
-                  fill={isSelected ? 'rgba(217, 119, 54, 0.11)' : 'none'}
-                  stroke={isSelected ? 'rgba(235, 149, 89, 0.65)' : 'rgba(139, 148, 158, 0.16)'}
-                  strokeWidth={isSelected ? 1.2 : 0.8}
-                  strokeDasharray={isSelected ? undefined : '2 3'}
-                />
-              );
-            })}
-
-            {activeTrackPoint && (
-              <line
-                x1={project(activeTrackPoint.lat, activeTrackPoint.lon)[0]}
-                y1={project(activeTrackPoint.lat, activeTrackPoint.lon)[1]}
-                x2={project(MALE_LAT, MALE_LON)[0]}
-                y2={project(MALE_LAT, MALE_LON)[1]}
-                stroke="rgba(139, 148, 158, 0.35)"
-                strokeWidth={1}
-                strokeDasharray="3 4"
-              />
-            )}
-
-            {trackLinePoints && (
-              <polyline
-                points={trackLinePoints}
-                fill="none"
-                stroke="#d97736"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            )}
-
-            {(kaani?.points ?? []).map((pt) => {
-              if (pt.latitude === null || pt.longitude === null) return null;
-              const [x, y] = project(pt.latitude, pt.longitude);
-              const isActive = activeStation?.name === pt.name;
-              const wind = pt.current?.wind_speed_mph;
-              const isMale = pt.name.toLowerCase().includes('male');
-              return (
-                <g
-                  key={pt.name}
-                  className="cursor-pointer"
-                  onClick={() => setSelectedStation(pt.name)}
-                >
-                  {isActive && (
-                    <circle cx={x} cy={y} r={8} fill="none" stroke="#58a6ff" strokeWidth={1.2} />
-                  )}
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={isMale ? 4 : 3}
-                    fill={isActive ? '#58a6ff' : '#d0d7de'}
-                    stroke="#0c1016"
-                    strokeWidth={1.2}
-                  />
-                  <text
-                    x={x - 10}
-                    y={y + 3.5}
-                    textAnchor="end"
-                    fill={isActive ? '#f1f3f5' : '#9aa4b2'}
-                    fontSize={isMale ? '11' : '10'}
-                    fontWeight={isMale || isActive ? '600' : '400'}
-                    fontFamily="IBM Plex Sans, sans-serif"
-                  >
-                    {pt.name}
-                    {wind !== null && wind !== undefined ? ` (${Math.round(wind)} mph)` : ''}
-                  </text>
-                </g>
-              );
-            })}
-
-            {track.map((pt, idx) => {
-              const [cx, cy] = project(pt.lat, pt.lon);
-              const isCurrent = storm?.current?.day === pt.day || idx === 0;
-              const isPeak = peakDays.has(pt.day);
-              const isSelected = pt.day === activeDay;
-              const nodeColor = isPeak ? '#d94848' : isCurrent ? '#e6e9ee' : '#d97736';
-
-              return (
-                <g
-                  key={`node-${pt.day}`}
-                  className="cursor-pointer"
-                  onClick={() => onSelectDay(pt.day)}
-                >
-                  {isSelected && (
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={10.5}
-                      fill="none"
-                      stroke="#f1f3f5"
-                      strokeWidth={1.3}
-                    />
-                  )}
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={isCurrent ? 5.5 : 5}
-                    fill={nodeColor}
-                    stroke="#0c1016"
-                    strokeWidth={1.8}
-                  />
-                  <g transform={`translate(${cx}, ${cy - 16})`}>
-                    <rect
-                      x={-23}
-                      y={-11}
-                      width={46}
-                      height={16}
-                      rx={3}
-                      fill={isSelected ? '#1f252f' : '#13161b'}
-                      stroke={isSelected ? '#8b949e' : '#2a303c'}
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={0}
-                      y={0.5}
-                      textAnchor="middle"
-                      fill={isSelected ? '#ffffff' : '#c9d1d9'}
-                      fontSize="10"
-                      fontWeight="500"
-                      fontFamily="IBM Plex Sans, sans-serif"
-                    >
-                      Dec {pt.day}
-                    </text>
-                  </g>
-                </g>
-              );
-            })}
-          </svg>
+        <div className="relative lg:col-span-8 bg-[#0c1016] border-b lg:border-b-0 lg:border-e border-[#242933] flex flex-col">
+          {/* Interactive Leaflet Canvas (always LTR internally) */}
+          <div
+            dir="ltr"
+            ref={mapContainerRef}
+            className="w-full h-[340px] sm:h-[420px] lg:h-full lg:min-h-[460px]"
+          />
 
           {/* Map Legend */}
-          <div
-            dir={lang === 'dv' ? 'rtl' : 'ltr'}
-            className="flex flex-wrap items-center justify-between gap-3 border-t border-[#242933] bg-[#0f1217] px-4 py-2 text-[11px] text-[#8b949e]"
-          >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#242933] bg-[#0f1217] px-4 py-2 text-[11px] text-[#8b949e]">
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#e6e9ee]" />
+                <span className="h-2 w-2 rounded-full bg-[#f1f3f5]" />
                 {t(lang, 'currentPosition')}
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -484,9 +420,15 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 {t(lang, 'uncertaintyCone')}
               </span>
             </div>
-            <span dir="ltr" className="text-[#6e7681] font-sans">
-              {kaani?.attribution || 'VOICE × Dhuvas · Open-Meteo'}
-            </span>
+            {storm?.crossing_opens && storm?.crossing_closes && (
+              <span>
+                {t(lang, 'crossingWindow')}:{' '}
+                <strong dir="ltr" className="font-semibold text-[#e6e9ee] num">
+                  Dec {new Date(storm.crossing_opens).getDate()}–
+                  {new Date(storm.crossing_closes).getDate()}
+                </strong>
+              </span>
+            )}
           </div>
         </div>
 
@@ -533,7 +475,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
                 <div className="bg-[#0f1217] p-3">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'distanceToMale')}</div>
-                  <div dir="ltr" className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start">
+                  <div
+                    dir="ltr"
+                    className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start"
+                  >
                     {distMiles !== null ? `${Math.round(distMiles)} mi` : '—'}
                   </div>
                   <div dir="ltr" className="text-[11px] text-[#6e7681] num text-start">
@@ -542,7 +487,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 </div>
                 <div className="bg-[#0f1217] p-3">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'coneRadius')}</div>
-                  <div dir="ltr" className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start">
+                  <div
+                    dir="ltr"
+                    className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start"
+                  >
                     ±{formatNumber(activeTrackPoint.uncertainty_deg, 2)}°
                   </div>
                   <div dir="ltr" className="text-[11px] text-[#6e7681] num text-start">
@@ -562,9 +510,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                         Dec {activeWeekDay.day}
                       </span>
                     </span>
-                    <span
-                      className={`font-semibold ${severityColor(activeWeekDay.severity).text}`}
-                    >
+                    <span className={`font-semibold ${severityColor(activeWeekDay.severity).text}`}>
                       {t(lang, 'severity')}{' '}
                       <span dir="ltr" className="num">
                         {activeWeekDay.severity}/100
@@ -612,17 +558,25 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="grid grid-cols-3 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</div>
-                  <div dir="ltr" className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start">
+                  <div
+                    dir="ltr"
+                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
+                  >
                     {formatNumber(activeStation.current?.wind_speed_mph)} mph
                   </div>
                   <div className="text-[11px] text-[#8b949e]">
                     {t(lang, 'gust')}{' '}
-                    <span className="num">{formatNumber(activeStation.current?.wind_gust_mph)}</span>
+                    <span className="num">
+                      {formatNumber(activeStation.current?.wind_gust_mph)}
+                    </span>
                   </div>
                 </div>
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'bearing')}</div>
-                  <div dir="ltr" className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start">
+                  <div
+                    dir="ltr"
+                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
+                  >
                     {degToCompass(activeStation.current?.wind_direction_deg)}
                   </div>
                   <div dir="ltr" className="text-[11px] text-[#8b949e] num text-start">
@@ -631,7 +585,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 </div>
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'pressure')}</div>
-                  <div dir="ltr" className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start">
+                  <div
+                    dir="ltr"
+                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
+                  >
                     {formatNumber(activeStation.current?.pressure_hpa, 1)}
                   </div>
                   <div className="text-[11px] text-[#8b949e] font-sans">hPa</div>
@@ -642,7 +599,9 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 <div className="space-y-1.5 pt-0.5">
                   <div className="flex items-center justify-between text-[11px] text-[#7d8590]">
                     <span>{t(lang, 'fiveDayGustRain')}</span>
-                    <span dir="ltr" className="font-sans">mph · mm</span>
+                    <span dir="ltr" className="font-sans">
+                      mph · mm
+                    </span>
                   </div>
                   <div className="divide-y divide-[#1e232c]">
                     {activeStation.daily.map((d) => {
@@ -654,7 +613,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                           key={d.date}
                           className="grid grid-cols-12 items-center gap-2 py-1.5 text-xs"
                         >
-                          <span dir="ltr" className="col-span-4 truncate text-[#8b949e] num text-start">
+                          <span
+                            dir="ltr"
+                            className="col-span-4 truncate text-[#8b949e] num text-start"
+                          >
                             {formatShortDate(d.date)}
                           </span>
                           <div className="col-span-4 h-1.5 rounded-sm bg-[#1f242e] overflow-hidden">
@@ -669,7 +631,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                               style={{ width: `${Math.max(8, gustPct)}%` }}
                             />
                           </div>
-                          <span dir="ltr" className="col-span-4 text-end num text-[11px] text-[#d0d7de]">
+                          <span
+                            dir="ltr"
+                            className="col-span-4 text-end num text-[11px] text-[#d0d7de]"
+                          >
                             {Math.round(gust)} ·{' '}
                             <span className="text-[#89b4d9]">{formatNumber(rain, 1)}</span>
                           </span>
