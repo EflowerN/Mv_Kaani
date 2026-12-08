@@ -335,12 +335,19 @@ export default function App() {
                             {met.primary.current.description}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#7d8590]">
-                          {t(lang, 'humidity')}{' '}
-                          <span className="num">{met.primary.current.humidity ?? '—'}%</span> ·{' '}
-                          {t(lang, 'feelsLike')}{' '}
-                          <span dir="ltr" className="num">
-                            {met.primary.current.feels_like ?? '—'}°C
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-[#7d8590]">
+                          <span className="inline-flex items-baseline gap-1">
+                            <span>{t(lang, 'humidity')}</span>
+                            <span dir="ltr" className="num">
+                              {met.primary.current.humidity ?? '—'}%
+                            </span>
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-baseline gap-1">
+                            <span>{t(lang, 'feelsLike')}</span>
+                            <span dir="ltr" className="num">
+                              {met.primary.current.feels_like ?? '—'}°C
+                            </span>
                           </span>
                         </div>
                       </div>
@@ -369,8 +376,8 @@ export default function App() {
                                   </span>
                                   <span className="text-xs text-[#7d8590] font-sans">MSL</span>
                                 </div>
-                                <div className="mt-0.5 text-[11px] text-[#7d8590]">
-                                  {t(lang, 'nextHigh')}{' '}
+                                <div className="mt-0.5 inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590]">
+                                  <span>{t(lang, 'nextHigh')}</span>
                                   <span dir="ltr" className="num">
                                     {maleTide.next_high
                                       ? `${formatMvtTime(maleTide.next_high.time)} (${maleTide.next_high.level.toFixed(2)}m)`

@@ -53,8 +53,10 @@ export function HotlinesModal({ open, onClose, hotlines, lang }: HotlinesModalPr
                   >
                     {h.name}
                   </div>
-                  <div dir="ltr" className="num text-base font-semibold text-[#f1f3f5] text-start">
-                    {h.number}
+                  <div className="text-base font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      {h.number}
+                    </span>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 rounded border border-[#2a313e] bg-[#0f1217] px-3 py-1.5 text-xs font-medium text-[#d0d7de]">

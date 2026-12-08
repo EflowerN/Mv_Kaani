@@ -55,8 +55,10 @@ export function ResourcesStatusView({
                 >
                   <div>
                     <div className="text-xs text-[#d0d7de] font-sans">{h.name}</div>
-                    <div dir="ltr" className="num text-2xl font-semibold text-white mt-0.5 text-start">
-                      {h.number}
+                    <div className="text-2xl font-semibold text-white mt-0.5">
+                      <span dir="ltr" className="num">
+                        {h.number}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -93,8 +95,10 @@ export function ResourcesStatusView({
                 >
                   <div className="min-w-0">
                     <div className="text-xs text-[#c9d1d9] truncate font-sans">{h.name}</div>
-                    <div dir="ltr" className="num text-sm font-semibold text-[#f1f3f5] text-start">
-                      {h.number}
+                    <div className="text-sm font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {h.number}
+                      </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

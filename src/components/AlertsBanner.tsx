@@ -26,8 +26,8 @@ export function AlertsBanner({
           <span>{t(lang, 'noActiveAlerts')}</span>
         </div>
         {capturedAt && (
-          <span className="text-[11px] text-[#7d8590]">
-            {t(lang, 'checked')}{' '}
+          <span className="inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590]">
+            <span>{t(lang, 'checked')}</span>
             <span dir="ltr" className="num">
               {formatMvtTime(capturedAt)} MVT
             </span>

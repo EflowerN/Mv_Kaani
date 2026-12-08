@@ -84,27 +84,31 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
 
   return (
     <div className="surface rounded-lg p-3.5 sm:p-4 flex flex-col justify-between gap-3">
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h4 className="text-sm font-semibold text-[#f1f3f5] font-sans">{tide.name}</h4>
-          <p dir="ltr" className="text-[11px] text-[#7d8590] num text-start">
-            {tide.datum || 'MSL'} ·{' '}
-            {tide.latest?.time ? `${formatMvtTime(tide.latest.time)} MVT` : 'Live gauge'}
+          <p className="text-[11px] text-[#7d8590]">
+            <span dir="ltr" className="num">
+              {tide.datum || 'MSL'} ·{' '}
+              {tide.latest?.time ? `${formatMvtTime(tide.latest.time)} MVT` : 'Live gauge'}
+            </span>
           </p>
         </div>
         {tide.latest && (
           <div className="text-end">
-            <div dir="ltr" className="num text-base font-semibold text-[#f1f3f5]">
-              {tide.latest.level >= 0 ? '+' : ''}
-              {tide.latest.level.toFixed(2)} m
+            <div className="text-base font-semibold text-[#f1f3f5]">
+              <span dir="ltr" className="num">
+                {tide.latest.level >= 0 ? '+' : ''}
+                {tide.latest.level.toFixed(2)} m
+              </span>
             </div>
             {residual !== undefined && (
               <div
-                className={`text-[11px] ${
+                className={`inline-flex items-baseline gap-1.5 text-[11px] ${
                   residualAlert ? 'text-[#eb9559] font-medium' : 'text-[#7d8590]'
                 }`}
               >
-                {t(lang, 'surge')}{' '}
+                <span>{t(lang, 'surge')}</span>
                 <span dir="ltr" className="num">
                   {residual >= 0 ? '+' : ''}
                   {residual.toFixed(3)} m
@@ -166,24 +170,32 @@ function TideCurveCard({ tide, lang }: { tide: TideStation; lang: LangMode }) {
       <div className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded overflow-hidden text-xs">
         <div className="bg-[#0f1217] p-2.5">
           <div className="text-[11px] text-[#7d8590]">{t(lang, 'nextHigh')}</div>
-          <div dir="ltr" className="num text-sm font-semibold text-[#f1f3f5] mt-0.5 text-start">
-            {tide.next_high
-              ? `${tide.next_high.level >= 0 ? '+' : ''}${tide.next_high.level.toFixed(2)} m`
-              : '—'}
+          <div className="text-sm font-semibold text-[#f1f3f5] mt-0.5">
+            <span dir="ltr" className="num">
+              {tide.next_high
+                ? `${tide.next_high.level >= 0 ? '+' : ''}${tide.next_high.level.toFixed(2)} m`
+                : '—'}
+            </span>
           </div>
-          <div dir="ltr" className="num text-[11px] text-[#7d8590] text-start">
-            {tide.next_high ? formatMvtTime(tide.next_high.time, { withDate: true }) : '—'}
+          <div className="text-[11px] text-[#7d8590]">
+            <span dir="ltr" className="num">
+              {tide.next_high ? formatMvtTime(tide.next_high.time, { withDate: true }) : '—'}
+            </span>
           </div>
         </div>
         <div className="bg-[#0f1217] p-2.5">
           <div className="text-[11px] text-[#7d8590]">{t(lang, 'nextLow')}</div>
-          <div dir="ltr" className="num text-sm font-semibold text-[#f1f3f5] mt-0.5 text-start">
-            {tide.next_low
-              ? `${tide.next_low.level >= 0 ? '+' : ''}${tide.next_low.level.toFixed(2)} m`
-              : '—'}
+          <div className="text-sm font-semibold text-[#f1f3f5] mt-0.5">
+            <span dir="ltr" className="num">
+              {tide.next_low
+                ? `${tide.next_low.level >= 0 ? '+' : ''}${tide.next_low.level.toFixed(2)} m`
+                : '—'}
+            </span>
           </div>
-          <div dir="ltr" className="num text-[11px] text-[#7d8590] text-start">
-            {tide.next_low ? formatMvtTime(tide.next_low.time, { withDate: true }) : '—'}
+          <div className="text-[11px] text-[#7d8590]">
+            <span dir="ltr" className="num">
+              {tide.next_low ? formatMvtTime(tide.next_low.time, { withDate: true }) : '—'}
+            </span>
           </div>
         </div>
       </div>
@@ -318,13 +330,16 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
     <div className="space-y-6">
       {/* SECTION 1: UNIFIED ISLANDS WITH SCROLLABLE TABS */}
       <section className="surface rounded-lg overflow-hidden">
-        <div className="flex items-baseline justify-between gap-2 px-4 pt-3.5 pb-2 sm:px-5">
+        <div className="flex items-baseline justify-between gap-3 px-4 pt-3.5 pb-2 sm:px-5">
           <div>
             <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'islandsTitle')}</h2>
             <p className="text-xs text-[#7d8590]">{t(lang, 'islandsSubtitle')}</p>
           </div>
-          <span className="text-xs text-[#7d8590]">
-            <span className="num">{unifiedIslands.length}</span> {t(lang, 'locations')}
+          <span className="inline-flex items-baseline gap-1.5 text-xs text-[#7d8590] shrink-0">
+            <span dir="ltr" className="num">
+              {unifiedIslands.length}
+            </span>
+            <span>{t(lang, 'locations')}</span>
           </span>
         </div>
 
@@ -346,7 +361,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 aria-selected={isActive}
                 type="button"
                 onClick={() => setSelectedIslandId(isl.id)}
-                className={`relative px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
+                className={`relative inline-flex items-baseline gap-2 px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
                   isActive
                     ? 'border-[#f1f3f5] text-white font-semibold'
                     : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
@@ -356,11 +371,11 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   {displayLabel}
                 </span>
                 {wind !== undefined && wind !== null ? (
-                  <span dir="ltr" className="ms-1.5 num text-[11px] text-[#7d8590]">
+                  <span dir="ltr" className="num text-[11px] text-[#7d8590]">
                     {Math.round(wind)} mph
                   </span>
                 ) : temp !== undefined ? (
-                  <span dir="ltr" className="ms-1.5 num text-[11px] text-[#7d8590]">
+                  <span dir="ltr" className="num text-[11px] text-[#7d8590]">
                     {Math.round(temp)}°
                   </span>
                 ) : null}
@@ -372,7 +387,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
         {activeIsland && (
           <div className="p-4 sm:p-5 space-y-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
+              <div className="space-y-1">
                 <h3
                   className={
                     lang === 'dv' && activeIsland.labelDv
@@ -382,24 +397,36 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 >
                   {lang === 'dv' && activeIsland.labelDv ? activeIsland.labelDv : activeIsland.label}
                 </h3>
-                <p className="text-xs text-[#7d8590] mt-0.5">
-                  {[
-                    lang === 'dv' ? activeIsland.atollDv || activeIsland.atoll : activeIsland.atoll,
-                    activeIsland.mmsArea?.current?.description,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  {activeIsland.kaaniPoint?.latitude !== null &&
-                  activeIsland.kaaniPoint?.latitude !== undefined &&
-                  activeIsland.kaaniPoint?.longitude !== null &&
-                  activeIsland.kaaniPoint?.longitude !== undefined ? (
-                    <span dir="ltr" className="num ms-1.5">
-                      · {Math.abs(activeIsland.kaaniPoint.latitude).toFixed(2)}°
-                      {activeIsland.kaaniPoint.latitude >= 0 ? 'N' : 'S'},{' '}
-                      {activeIsland.kaaniPoint.longitude.toFixed(2)}°E
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs text-[#7d8590]">
+                  {(lang === 'dv' ? activeIsland.atollDv || activeIsland.atoll : activeIsland.atoll) && (
+                    <span>
+                      {lang === 'dv'
+                        ? activeIsland.atollDv || activeIsland.atoll
+                        : activeIsland.atoll}
                     </span>
-                  ) : null}
-                </p>
+                  )}
+                  {activeIsland.mmsArea?.current?.description && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span dir="ltr" className="font-sans">
+                        {activeIsland.mmsArea.current.description}
+                      </span>
+                    </>
+                  )}
+                  {activeIsland.kaaniPoint?.latitude !== null &&
+                    activeIsland.kaaniPoint?.latitude !== undefined &&
+                    activeIsland.kaaniPoint?.longitude !== null &&
+                    activeIsland.kaaniPoint?.longitude !== undefined && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span dir="ltr" className="num">
+                          {Math.abs(activeIsland.kaaniPoint.latitude).toFixed(2)}°
+                          {activeIsland.kaaniPoint.latitude >= 0 ? 'N' : 'S'},{' '}
+                          {activeIsland.kaaniPoint.longitude.toFixed(2)}°E
+                        </span>
+                      </>
+                    )}
+                </div>
               </div>
               {activeIsland.mmsArea?.current?.time && (
                 <span dir="ltr" className="num text-[11px] text-[#6e7681]">
@@ -408,18 +435,20 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
               )}
             </div>
 
-            {/* Key Metrics Grid */}
+            {/* Key Metrics Grid — outer divs inherit RTL alignment, inner spans isolate LTR numerals */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
               {activeIsland.kaaniPoint?.current && (
                 <>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'windGusts')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {formatNumber(activeIsland.kaaniPoint.current.wind_speed_mph)}{' '}
-                      <span className="text-xs font-normal text-[#7d8590]">mph</span>
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {formatNumber(activeIsland.kaaniPoint.current.wind_speed_mph)}{' '}
+                        <span className="text-xs font-normal text-[#7d8590]">mph</span>
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#eb9559]">
-                      {t(lang, 'gust')}{' '}
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#eb9559]">
+                      <span>{t(lang, 'gust')}</span>
                       <span dir="ltr" className="num">
                         {formatNumber(activeIsland.kaaniPoint.current.wind_gust_mph)} mph ·{' '}
                         {degToCompass(activeIsland.kaaniPoint.current.wind_direction_deg)}
@@ -428,10 +457,12 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   </div>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'pressure')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {formatNumber(activeIsland.kaaniPoint.current.pressure_hpa, 1)}
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {formatNumber(activeIsland.kaaniPoint.current.pressure_hpa, 1)}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#7d8590] font-sans">hPa</div>
+                    <div className="mt-0.5 text-[11px] text-[#7d8590] font-sans">hPa</div>
                   </div>
                 </>
               )}
@@ -440,11 +471,13 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 <>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'temperature')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {formatNumber(activeIsland.mmsArea.current.temperature, 0)}°C
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {formatNumber(activeIsland.mmsArea.current.temperature, 0)}°C
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#7d8590]">
-                      {t(lang, 'feelsLike')}{' '}
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#7d8590]">
+                      <span>{t(lang, 'feelsLike')}</span>
                       <span dir="ltr" className="num">
                         {formatNumber(activeIsland.mmsArea.current.feels_like, 1)}°C
                       </span>
@@ -452,11 +485,13 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   </div>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'humidityRain')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {formatNumber(activeIsland.mmsArea.current.humidity, 0)}%
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {formatNumber(activeIsland.mmsArea.current.humidity, 0)}%
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#89b4d9]">
-                      {t(lang, 'rain1h')}{' '}
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#89b4d9]">
+                      <span>{t(lang, 'rain1h')}</span>
                       <span dir="ltr" className="num">
                         {formatNumber(activeIsland.mmsArea.current.rain_1h, 1)} mm
                       </span>
@@ -469,24 +504,30 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 <>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {formatNumber(activeIsland.mmsArea.current.wind_speed, 1)}
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {formatNumber(activeIsland.mmsArea.current.wind_speed, 1)}
+                      </span>
                     </div>
-                    <div dir="ltr" className="num text-[11px] text-[#7d8590] text-start">
-                      {degToCompass(activeIsland.mmsArea.current.wind_direction)} ·{' '}
-                      {activeIsland.mmsArea.current.wind_direction ?? '—'}°
+                    <div className="mt-0.5 text-[11px] text-[#7d8590]">
+                      <span dir="ltr" className="num">
+                        {degToCompass(activeIsland.mmsArea.current.wind_direction)} ·{' '}
+                        {activeIsland.mmsArea.current.wind_direction ?? '—'}°
+                      </span>
                     </div>
                   </div>
                   <div className="bg-[#0f1217] p-3">
                     <div className="text-[11px] text-[#7d8590]">{t(lang, 'cloudCover')}</div>
-                    <div dir="ltr" className="mt-0.5 num text-lg font-semibold text-[#f1f3f5] text-start">
-                      {activeIsland.mmsArea.current.satellite?.cloud !== undefined
-                        ? `${Math.round(activeIsland.mmsArea.current.satellite.cloud * 100)}%`
-                        : '—'}
+                    <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                      <span dir="ltr" className="num">
+                        {activeIsland.mmsArea.current.satellite?.cloud !== undefined
+                          ? `${Math.round(activeIsland.mmsArea.current.satellite.cloud * 100)}%`
+                          : '—'}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#7d8590]">
-                      {t(lang, 'convection')}{' '}
-                      <span className="num">
+                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[#7d8590]">
+                      <span>{t(lang, 'convection')}</span>
+                      <span dir="ltr" className="num">
                         {activeIsland.mmsArea.current.satellite?.deep_convection !== undefined
                           ? `${Math.round(activeIsland.mmsArea.current.satellite.deep_convection * 100)}%`
                           : '—'}
@@ -500,10 +541,10 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
             {/* 5-Day Cyclone Peak Gusts & Rain */}
             {activeIsland.kaaniPoint && activeIsland.kaaniPoint.daily.length > 0 && (
               <div className="space-y-2">
-                <div className="flex items-baseline justify-between text-xs">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                   <h4 className="font-semibold text-[#c9d1d9]">{t(lang, 'fiveDayOpenMeteo')}</h4>
-                  <span className="text-[11px] text-[#7d8590]">
-                    {t(lang, 'total')}{' '}
+                  <span className="inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590]">
+                    <span>{t(lang, 'total')}</span>
                     <span dir="ltr" className="num">
                       {formatNumber(
                         activeIsland.kaaniPoint.daily.reduce(
@@ -526,9 +567,11 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                         key={d.date}
                         className="rounded border border-[#20252f] bg-[#0f1217] p-2 flex flex-col items-center justify-end gap-1"
                       >
-                        <div dir="ltr" className="text-[11px] font-medium num text-[#e6e9ee]">
-                          {Math.round(g)}
-                          <span className="hidden sm:inline text-[10px] text-[#7d8590]"> mph</span>
+                        <div className="text-[11px] font-medium text-[#e6e9ee]">
+                          <span dir="ltr" className="num">
+                            {Math.round(g)}
+                            <span className="hidden sm:inline text-[10px] text-[#7d8590]"> mph</span>
+                          </span>
                         </div>
                         <div className="w-full h-12 flex items-end justify-center">
                           <div
@@ -542,11 +585,15 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                             style={{ height: `${hPct}%` }}
                           />
                         </div>
-                        <div dir="ltr" className="text-[10px] num text-[#89b4d9]">
-                          {formatNumber(r, 1)}mm
+                        <div className="text-[10px] text-[#89b4d9]">
+                          <span dir="ltr" className="num">
+                            {formatNumber(r, 1)}mm
+                          </span>
                         </div>
-                        <div dir="ltr" className="text-[10px] num text-[#7d8590]">
-                          Dec {d.date ? Number(d.date.slice(8)) : '—'}
+                        <div className="text-[10px] text-[#7d8590]">
+                          <span dir="ltr" className="num">
+                            Dec {d.date ? Number(d.date.slice(8)) : '—'}
+                          </span>
                         </div>
                       </div>
                     );
@@ -565,20 +612,28 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       key={`${h.timestamp}-${idx}`}
                       className="min-w-[96px] p-2.5 space-y-1 shrink-0"
                     >
-                      <div dir="ltr" className="num text-xs font-semibold text-[#e6e9ee] text-start">
-                        {h.time || formatMvtTime(h.timestamp)}
+                      <div className="text-xs font-semibold text-[#e6e9ee]">
+                        <span dir="ltr" className="num">
+                          {h.time || formatMvtTime(h.timestamp)}
+                        </span>
                       </div>
                       <div className="text-[11px] text-[#7d8590] truncate font-sans">
                         {h.description || '—'}
                       </div>
-                      <div dir="ltr" className="num text-sm font-semibold text-white text-start">
-                        {formatNumber(h.temperature, 0)}°C
+                      <div className="text-sm font-semibold text-white">
+                        <span dir="ltr" className="num">
+                          {formatNumber(h.temperature, 0)}°C
+                        </span>
                       </div>
-                      <div dir="ltr" className="text-[11px] num text-[#8b949e] text-start">
-                        {formatNumber(h.wind_speed, 1)} {degToCompass(h.wind_direction)}
+                      <div className="text-[11px] text-[#8b949e]">
+                        <span dir="ltr" className="num">
+                          {formatNumber(h.wind_speed, 1)} {degToCompass(h.wind_direction)}
+                        </span>
                       </div>
-                      <div dir="ltr" className="text-[11px] num text-[#89b4d9] text-start">
-                        {h.rain_probability ?? 0}% · {formatNumber(h.rain, 1)}mm
+                      <div className="text-[11px] text-[#89b4d9]">
+                        <span dir="ltr" className="num">
+                          {h.rain_probability ?? 0}% · {formatNumber(h.rain, 1)}mm
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -597,18 +652,18 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                       className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
                       <div className="min-w-[110px]">
-                        <span className="font-medium text-[#f1f3f5]">
-                          {lang === 'dv' && d.time_dv ? (
-                            <span className="font-dv text-sm">{d.time_dv}</span>
-                          ) : (
-                            d.time || formatShortDate(d.date)
-                          )}
-                        </span>
-                        {d.is_today && (
-                          <span className="ms-1.5 text-[11px] text-[#58a6ff]">
-                            {t(lang, 'today')}
+                        <div className="inline-flex items-baseline gap-2">
+                          <span className="font-medium text-[#f1f3f5]">
+                            {lang === 'dv' && d.time_dv ? (
+                              <span className="font-dv text-sm">{d.time_dv}</span>
+                            ) : (
+                              d.time || formatShortDate(d.date)
+                            )}
                           </span>
-                        )}
+                          {d.is_today && (
+                            <span className="text-[11px] text-[#58a6ff]">{t(lang, 'today')}</span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-[#7d8590] font-sans">
                           {d.description || '—'}
                         </div>
@@ -617,10 +672,8 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                         <span className="text-[#e6e9ee]">
                           {formatNumber(d.temp_min, 0)}° / {formatNumber(d.temp_max, 0)}°
                         </span>
-                        <span className="text-[#9aa4b2]">
-                          <span className="text-[#eb9559]">{formatNumber(d.wind_max, 1)}</span>
-                        </span>
-                        <span className="text-[#89b4d9] min-w-[54px] text-end">
+                        <span className="text-[#eb9559]">{formatNumber(d.wind_max, 1)}</span>
+                        <span className="text-[#89b4d9] min-w-[54px] text-right">
                           {formatNumber(d.rain, 1)} mm
                         </span>
                       </div>
@@ -666,15 +719,17 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                 aria-selected={active}
                 type="button"
                 onClick={() => setMmsSection(item.id)}
-                className={`px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
+                className={`inline-flex items-baseline gap-1.5 px-3 py-2.5 text-xs whitespace-nowrap transition cursor-pointer border-b-2 -mb-px ${
                   active
                     ? 'border-[#f1f3f5] text-white font-semibold'
                     : 'border-transparent text-[#8b949e] hover:text-[#d0d7de]'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
                 {item.count !== undefined && (
-                  <span className="ms-1.5 num text-[11px] text-[#7d8590]">{item.count}</span>
+                  <span dir="ltr" className="num text-[11px] text-[#7d8590]">
+                    {item.count}
+                  </span>
                 )}
               </button>
             );
@@ -705,18 +760,22 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                     key={m.region}
                     className="rounded-md border border-[#242933] bg-[#0f1217] p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-baseline justify-between gap-2 border-b border-[#20252f] pb-2">
+                    <div className="flex items-baseline justify-between gap-3 border-b border-[#20252f] pb-2">
                       <div>
                         <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans">
                           {m.region}
                         </h3>
-                        <p dir="ltr" className="num text-[11px] text-[#7d8590] text-start">
-                          {m.valid_from ? formatMvtTime(m.valid_from, { withDate: true }) : ''}
-                          {m.valid_to ? ` – ${formatMvtTime(m.valid_to, { withDate: true })}` : ''}
+                        <p className="text-[11px] text-[#7d8590]">
+                          <span dir="ltr" className="num">
+                            {m.valid_from ? formatMvtTime(m.valid_from, { withDate: true }) : ''}
+                            {m.valid_to ? ` – ${formatMvtTime(m.valid_to, { withDate: true })}` : ''}
+                          </span>
                         </p>
                       </div>
                       <span
-                        className={`text-xs font-medium text-[#c9d1d9] ${isDv ? 'font-dv' : 'num'}`}
+                        className={`text-xs font-medium text-[#c9d1d9] shrink-0 ${
+                          isDv ? 'font-dv' : 'num'
+                        }`}
                       >
                         {wave || '—'}
                       </span>
@@ -785,7 +844,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                   const pct = Math.min(100, (st.rainfall / maxRain) * 100);
                   return (
                     <div key={st.id} className="py-2 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-3 text-xs">
                         <span
                           className={
                             lang === 'dv' && st.name_dv
@@ -847,7 +906,7 @@ export function WeatherView({ kaani, met, lang }: WeatherViewProps) {
                     </button>
                   ))}
                 </div>
-                <label className="inline-flex items-center gap-1.5 text-[#9aa4b2] cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-[#9aa4b2] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={alertActiveOnly}

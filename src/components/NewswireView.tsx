@@ -581,8 +581,10 @@ export function NewswireView({
                     </div>
                     <div className="bg-[#0f1217] p-2.5">
                       <dt className="text-[#7d8590]">{t(lang, 'published')}</dt>
-                      <dd dir="ltr" className="num text-[#e6e9ee] mt-0.5 text-start">
-                        {formatMvtTime(inspectedNews.published_at, { withDate: true })} MVT
+                      <dd className="text-[#e6e9ee] mt-0.5">
+                        <span dir="ltr" className="num">
+                          {formatMvtTime(inspectedNews.published_at, { withDate: true })} MVT
+                        </span>
                       </dd>
                     </div>
                   </dl>

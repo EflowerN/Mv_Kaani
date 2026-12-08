@@ -333,8 +333,8 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
         <div className="flex flex-wrap items-baseline gap-2.5">
           <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'trackTitle')}</h2>
           {storm?.updated && (
-            <span className="text-xs text-[#7d8590]">
-              {t(lang, 'updated')}{' '}
+            <span className="inline-flex items-baseline gap-1.5 text-xs text-[#7d8590]">
+              <span>{t(lang, 'updated')}</span>
               <span dir="ltr" className="num">
                 {formatMvtTime(storm.updated, { withDate: true })} MVT
               </span>
@@ -421,8 +421,8 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               </span>
             </div>
             {storm?.crossing_opens && storm?.crossing_closes && (
-              <span>
-                {t(lang, 'crossingWindow')}:{' '}
+              <span className="inline-flex items-baseline gap-1.5">
+                <span>{t(lang, 'crossingWindow')}:</span>
                 <strong dir="ltr" className="font-semibold text-[#e6e9ee] num">
                   Dec {new Date(storm.crossing_opens).getDate()}–
                   {new Date(storm.crossing_closes).getDate()}
@@ -475,26 +475,28 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
                 <div className="bg-[#0f1217] p-3">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'distanceToMale')}</div>
-                  <div
-                    dir="ltr"
-                    className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start"
-                  >
-                    {distMiles !== null ? `${Math.round(distMiles)} mi` : '—'}
+                  <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      {distMiles !== null ? `${Math.round(distMiles)} mi` : '—'}
+                    </span>
                   </div>
-                  <div dir="ltr" className="text-[11px] text-[#6e7681] num text-start">
-                    {distKm !== null ? `${Math.round(distKm)} km` : ''}
+                  <div className="text-[11px] text-[#6e7681]">
+                    <span dir="ltr" className="num">
+                      {distKm !== null ? `${Math.round(distKm)} km` : ''}
+                    </span>
                   </div>
                 </div>
                 <div className="bg-[#0f1217] p-3">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'coneRadius')}</div>
-                  <div
-                    dir="ltr"
-                    className="mt-0.5 text-lg font-semibold text-[#f1f3f5] num text-start"
-                  >
-                    ±{formatNumber(activeTrackPoint.uncertainty_deg, 2)}°
+                  <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      ±{formatNumber(activeTrackPoint.uncertainty_deg, 2)}°
+                    </span>
                   </div>
-                  <div dir="ltr" className="text-[11px] text-[#6e7681] num text-start">
-                    ~±{Math.round((activeTrackPoint.uncertainty_deg ?? 0) * 111)} km
+                  <div className="text-[11px] text-[#6e7681]">
+                    <span dir="ltr" className="num">
+                      ~±{Math.round((activeTrackPoint.uncertainty_deg ?? 0) * 111)} km
+                    </span>
                   </div>
                 </div>
               </div>
@@ -504,14 +506,19 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="space-y-1.5 pt-0.5">
                 {activeWeekDay && (
                   <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className={lang === 'dv' ? 'font-dv text-[#9aa4b2]' : 'text-[#8b949e]'}>
-                      {lang === 'dv' ? activeWeekDay.weekday_dv : activeWeekDay.weekday_en} ·{' '}
+                    <span className="inline-flex items-baseline gap-1.5 text-[#8b949e]">
+                      <span className={lang === 'dv' ? 'font-dv text-[#9aa4b2]' : ''}>
+                        {lang === 'dv' ? activeWeekDay.weekday_dv : activeWeekDay.weekday_en}
+                      </span>
+                      <span aria-hidden="true">·</span>
                       <span dir="ltr" className="num">
                         Dec {activeWeekDay.day}
                       </span>
                     </span>
-                    <span className={`font-semibold ${severityColor(activeWeekDay.severity).text}`}>
-                      {t(lang, 'severity')}{' '}
+                    <span
+                      className={`inline-flex items-baseline gap-1.5 font-semibold ${severityColor(activeWeekDay.severity).text}`}
+                    >
+                      <span>{t(lang, 'severity')}</span>
                       <span dir="ltr" className="num">
                         {activeWeekDay.severity}/100
                       </span>
@@ -558,38 +565,37 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="grid grid-cols-3 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'wind')}</div>
-                  <div
-                    dir="ltr"
-                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
-                  >
-                    {formatNumber(activeStation.current?.wind_speed_mph)} mph
+                  <div className="mt-0.5 text-sm font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      {formatNumber(activeStation.current?.wind_speed_mph)} mph
+                    </span>
                   </div>
-                  <div className="text-[11px] text-[#8b949e]">
-                    {t(lang, 'gust')}{' '}
-                    <span className="num">
+                  <div className="flex flex-wrap items-baseline gap-x-1 text-[11px] text-[#8b949e]">
+                    <span>{t(lang, 'gust')}</span>
+                    <span dir="ltr" className="num">
                       {formatNumber(activeStation.current?.wind_gust_mph)}
                     </span>
                   </div>
                 </div>
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'bearing')}</div>
-                  <div
-                    dir="ltr"
-                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
-                  >
-                    {degToCompass(activeStation.current?.wind_direction_deg)}
+                  <div className="mt-0.5 text-sm font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      {degToCompass(activeStation.current?.wind_direction_deg)}
+                    </span>
                   </div>
-                  <div dir="ltr" className="text-[11px] text-[#8b949e] num text-start">
-                    {activeStation.current?.wind_direction_deg ?? '—'}°
+                  <div className="text-[11px] text-[#8b949e]">
+                    <span dir="ltr" className="num">
+                      {activeStation.current?.wind_direction_deg ?? '—'}°
+                    </span>
                   </div>
                 </div>
                 <div className="bg-[#0f1217] p-2.5">
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'pressure')}</div>
-                  <div
-                    dir="ltr"
-                    className="mt-0.5 text-sm font-semibold text-[#f1f3f5] num text-start"
-                  >
-                    {formatNumber(activeStation.current?.pressure_hpa, 1)}
+                  <div className="mt-0.5 text-sm font-semibold text-[#f1f3f5]">
+                    <span dir="ltr" className="num">
+                      {formatNumber(activeStation.current?.pressure_hpa, 1)}
+                    </span>
                   </div>
                   <div className="text-[11px] text-[#8b949e] font-sans">hPa</div>
                 </div>
@@ -613,11 +619,10 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                           key={d.date}
                           className="grid grid-cols-12 items-center gap-2 py-1.5 text-xs"
                         >
-                          <span
-                            dir="ltr"
-                            className="col-span-4 truncate text-[#8b949e] num text-start"
-                          >
-                            {formatShortDate(d.date)}
+                          <span className="col-span-4 truncate text-[#8b949e]">
+                            <span dir="ltr" className="num">
+                              {formatShortDate(d.date)}
+                            </span>
                           </span>
                           <div className="col-span-4 h-1.5 rounded-sm bg-[#1f242e] overflow-hidden">
                             <div
@@ -631,12 +636,11 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                               style={{ width: `${Math.max(8, gustPct)}%` }}
                             />
                           </div>
-                          <span
-                            dir="ltr"
-                            className="col-span-4 text-end num text-[11px] text-[#d0d7de]"
-                          >
-                            {Math.round(gust)} ·{' '}
-                            <span className="text-[#89b4d9]">{formatNumber(rain, 1)}</span>
+                          <span className="col-span-4 text-end text-[11px] text-[#d0d7de]">
+                            <span dir="ltr" className="num">
+                              {Math.round(gust)} ·{' '}
+                              <span className="text-[#89b4d9]">{formatNumber(rain, 1)}</span>
+                            </span>
                           </span>
                         </div>
                       );
