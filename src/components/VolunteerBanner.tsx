@@ -1,6 +1,26 @@
-import { ExternalLink, HeartHandshake } from 'lucide-react';
+import { useState } from 'react';
+import { ExternalLink, HeartHandshake, X } from 'lucide-react';
 import type { LangMode, VolunteerItem } from '../types/api';
 import { t } from '../utils/i18n';
+
+// Remember that the user closed the banner so it stays hidden across visits
+const DISMISS_KEY = 'mv-kaani-volunteer-banner-dismissed';
+
+function readDismissed(): boolean {
+  try {
+    return localStorage.getItem(DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDismissed() {
+  try {
+    localStorage.setItem(DISMISS_KEY, '1');
+  } catch {
+    // ignore quota / private-mode storage failures
+  }
+}
 
 interface VolunteerBannerProps {
   volunteers: VolunteerItem[];
@@ -9,7 +29,14 @@ interface VolunteerBannerProps {
 }
 
 export function VolunteerBanner({ volunteers, lang, onViewAll }: VolunteerBannerProps) {
-  if (!volunteers.length) return null;
+  const [dismissed, setDismissed] = useState(readDismissed);
+
+  if (!volunteers.length || dismissed) return null;
+
+  const dismiss = () => {
+    setDismissed(true);
+    writeDismissed();
+  };
 
   return (
     <section
@@ -32,6 +59,18 @@ export function VolunteerBanner({ volunteers, lang, onViewAll }: VolunteerBanner
           </h2>
           <p className="text-xs text-[#9aa4b2]">{t(lang, 'volunteerBannerBody')}</p>
         </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            dismiss();
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+          aria-label="Dismiss"
+          className="ms-auto -me-1 -mt-1 shrink-0 rounded p-1 text-[#7d8590] hover:bg-[#1b2029] hover:text-white transition cursor-pointer"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Quick direct registration links */}
