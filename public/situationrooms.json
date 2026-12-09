@@ -1,0 +1,26 @@
+// Situation rooms for Cyclone Kaani.
+// Know a situation room that isn't listed here? Contribute it by opening a
+// pull request and appending an object with: id, name, url, description, category.
+[
+  {
+    "id": "kaani-seastack",
+    "name": "Kaani — Live Track & Forecast",
+    "url": "https://kaani.seastack.mv/",
+    "description": "Live cyclone track and wind map, official MET, IMD and JTWC forecasts, a verified timeline and emergency numbers for the Maldives.",
+    "category": "tracker"
+  },
+  {
+    "id": "kaani-dhiraagu",
+    "name": "Kaani — Storm-Watch Cameras",
+    "url": "https://kaani.io",
+    "description": "Live storm-watch cameras across the Maldives, by Dhiraagu.",
+    "category": "cameras"
+  },
+  {
+    "id": "kaani-preparation-mv",
+    "name": "Maldives Storm Prep",
+    "url": "https://aimme.dev/kaani-preparation-mv/",
+    "description": "Bilingual English and Dhivehi storm preparedness sheet with the official alert, each atoll's worst hours, a day-by-day wind outlook, checklists and emergency numbers.",
+    "category": "preparedness"
+  }
+]
