@@ -66,6 +66,20 @@
       "source": { "name": "kaani.io by Dhiraagu" }
     },
     {
+      "id": "kaani-male",
+      "name": "Malé",
+      "name_dv": "މާލެ",
+      "label": "Dhiraagu Head Office",
+      "label_dv": "ދިރާގު މައި އޮފީސް",
+      "atoll": "K",
+      "atoll_dv": "ކ",
+      "kind": "hls",
+      "low_data": true,
+      "hls_url": "https://kaani.io/live/cef0613c3796f_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/cef0613c3796f.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    },
+    {
       "id": "kaani-eydhafushi",
       "name": "Eydhafushi",
       "name_dv": "އޭދަފުށި",
