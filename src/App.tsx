@@ -485,7 +485,7 @@ export default function App() {
                   {' '}
                   {t(lang, 'dataAsOf')}{' '}
                   <span dir="ltr" className="num">
-                    {formatMvtTime(health.last_successful_poll_at, { withDate: true })} MVT (
+                    {formatMvtTime(health.last_successful_poll_at, { withDate: true })} (
                     {formatRelativeTime(health.last_successful_poll_at)})
                   </span>
                 </>

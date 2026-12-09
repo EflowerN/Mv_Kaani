@@ -35,7 +35,7 @@ export function AlertsBanner({
           <span className="inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590]">
             <span>{t(lang, 'checked')}</span>
             <span dir="ltr" className="num">
-              {formatMvtTime(capturedAt)} MVT
+              {formatMvtTime(capturedAt)}
             </span>
           </span>
         )}
@@ -79,7 +79,7 @@ export function AlertsBanner({
                     <Clock className="h-3.5 w-3.5 text-[#7d8590]" />
                     <span>{t(lang, 'alertUntil')}</span>
                     <span dir="ltr" className="num">
-                      {formatMvtTime(alert.expires_at, { withDate: true })} MVT ·{' '}
+                      {formatMvtTime(alert.expires_at, { withDate: true })} ·{' '}
                       {formatRelativeTime(alert.expires_at)}
                     </span>
                   </span>
@@ -88,7 +88,7 @@ export function AlertsBanner({
                     <Clock className="h-3.5 w-3.5 text-[#7d8590]" />
                     {alert.onset_at ? formatMvtTime(alert.onset_at, { withDate: true }) : ''}
                     {alert.expires_at
-                      ? ` – ${formatMvtTime(alert.expires_at, { withDate: true })} MVT`
+                      ? ` – ${formatMvtTime(alert.expires_at, { withDate: true })}`
                       : ''}
                   </span>
                 ))}

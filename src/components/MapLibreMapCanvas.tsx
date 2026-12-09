@@ -665,7 +665,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
           markersRef.current.push(marker);
         }
 
-        // Moment picked on the track: ring on the line with its MVT time underneath
+        // Moment picked on the track: ring on the line with its time underneath
         if (pickPos && selectedTime !== null) {
           const pickEl = document.createElement('div');
           pickEl.style.cssText =
@@ -674,7 +674,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
           ring.style.cssText =
             'width:16px;height:16px;border-radius:9999px;border:2.5px solid #ffffff;background:rgba(251,146,60,0.55);box-shadow:0 0 0 2px rgba(9,13,20,0.85);';
           const label = document.createElement('div');
-          label.textContent = `${MVT_TIME.format(selectedTime)} MVT`;
+          label.textContent = MVT_TIME.format(selectedTime);
           label.style.cssText =
             'margin-top:4px;white-space:nowrap;color:#ffffff;font-family:IBM Plex Sans,sans-serif;font-size:11px;font-weight:600;background:rgba(9,13,20,0.82);padding:1px 6px;border-radius:4px;';
           pickEl.append(ring, label);

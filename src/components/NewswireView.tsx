@@ -84,7 +84,7 @@ export function NewsCard({
           <span
             dir="ltr"
             className="num"
-            title={formatMvtTime(item.published_at, { withDate: true }) + ' MVT'}
+            title={formatMvtTime(item.published_at, { withDate: true })}
           >
             {formatRelativeTime(item.published_at)}
           </span>
@@ -196,7 +196,7 @@ export function TweetCard({
           <span
             dir="ltr"
             className="num"
-            title={formatMvtTime(tweet.published_at, { withDate: true }) + ' MVT'}
+            title={formatMvtTime(tweet.published_at, { withDate: true })}
           >
             {formatRelativeTime(tweet.published_at)}
           </span>
@@ -764,7 +764,7 @@ export function NewswireView({
                       <dt className="text-[#7d8590]">{t(lang, 'published')}</dt>
                       <dd className="text-[#e6e9ee] mt-0.5">
                         <span dir="ltr" className="num">
-                          {formatMvtTime(inspectedNews.published_at, { withDate: true })} MVT
+                          {formatMvtTime(inspectedNews.published_at, { withDate: true })}
                         </span>
                       </dd>
                     </div>

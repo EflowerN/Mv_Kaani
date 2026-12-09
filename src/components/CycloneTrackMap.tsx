@@ -15,7 +15,6 @@ import {
   formatShortDate,
   formatSpeed,
   haversineKm,
-  severityColor,
   speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
@@ -119,7 +118,7 @@ function WindLegend({
               <>
                 {' · '}
                 <span dir="ltr" className="num text-[#c9d1d9]">
-                  {formatMvtTime(grid.time, { withDate: true })} MVT
+                  {formatMvtTime(grid.time, { withDate: true })}
                 </span>
               </>
             )}
@@ -221,8 +220,6 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   const activeDay = selectedDay ?? storm?.current?.day ?? track[0]?.day ?? null;
   const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
   const activeNote = activeDay !== null ? storm?.day_notes?.[String(activeDay)] : undefined;
-  const activeWeekDay =
-    activeDay !== null ? storm?.week?.find((w) => w.day === activeDay) : undefined;
 
   const activeStation: KaaniPoint | null = useMemo(() => {
     if (!kaani?.points?.length) return null;
@@ -252,21 +249,23 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   return (
     <section className="surface rounded-lg overflow-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#242933] px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <h2 className="text-sm font-semibold text-[#f1f3f5]">{t(lang, 'trackTitle')}</h2>
+      <div className="flex items-start justify-between gap-2.5 border-b border-[#242933] px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <h2 className="text-xs font-semibold leading-tight text-[#f1f3f5] sm:text-sm">
+            {t(lang, 'trackTitle')}
+          </h2>
           {storm?.updated && (
-            <span className="inline-flex items-baseline gap-1.5 text-xs text-[#7d8590]">
+            <span className="inline-flex items-baseline gap-1.5 text-[11px] text-[#7d8590] sm:text-xs">
               <span>{t(lang, 'updated')}</span>
               <span dir="ltr" className="num">
-                {formatMvtTime(storm.updated, { withDate: true })} MVT
+                {formatMvtTime(storm.updated, { withDate: true })}
               </span>
             </span>
           )}
         </div>
 
         {/* Map actions */}
-        <div className="flex items-center gap-1.5 text-xs">
+        <div className="flex shrink-0 items-center gap-1.5 text-xs">
           {WIND_LAYER_ENABLED && !useFallbackMap && windIndex && (
             <button
               type="button"
@@ -300,9 +299,9 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded border border-[#242933] bg-[#0f1217] px-2 py-1 text-[#9aa4b2] hover:text-white transition font-sans"
-            title="Open live satellite on Zoom Earth"
+            title="Open satellite view"
           >
-            <span className="hidden sm:inline">Zoom Earth</span>
+            <span className="hidden sm:inline">Satellite view</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
@@ -484,27 +483,6 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
             {activeNote && (
               <div className="space-y-1.5 pt-0.5">
-                {activeWeekDay && (
-                  <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <span className="inline-flex items-baseline gap-1.5 text-[#8b949e]">
-                      <span className={lang === 'dv' ? 'font-dv text-[#9aa4b2]' : ''}>
-                        {lang === 'dv' ? activeWeekDay.weekday_dv : activeWeekDay.weekday_en}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span dir="ltr" className="num">
-                        Dec {activeWeekDay.day}
-                      </span>
-                    </span>
-                    <span
-                      className={`inline-flex items-baseline gap-1.5 font-semibold ${severityColor(activeWeekDay.severity).text}`}
-                    >
-                      <span>{t(lang, 'severity')}</span>
-                      <span dir="ltr" className="num">
-                        {activeWeekDay.severity}/100
-                      </span>
-                    </span>
-                  </div>
-                )}
                 <p
                   className={
                     lang === 'dv' && activeNote.dv

@@ -321,7 +321,7 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
               </div>
               {activeIsland.mmsArea?.current?.time && (
                 <span dir="ltr" className="num text-[11px] text-[#6e7681]">
-                  MMS {formatMvtTime(activeIsland.mmsArea.current.time, { withDate: true })} MVT
+                  MMS {formatMvtTime(activeIsland.mmsArea.current.time, { withDate: true })}
                 </span>
               )}
             </div>
