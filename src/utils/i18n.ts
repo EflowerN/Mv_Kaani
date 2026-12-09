@@ -120,6 +120,8 @@ const EN = {
   playLive: 'Watch live',
   cameraOffline: 'Camera offline',
   lowData: 'Low data',
+  fullscreen: 'Full screen',
+  exitFullscreen: 'Exit full screen',
   lowDataHint: 'Show a photo every 5 seconds instead of live video',
   lowDataUnsupported: 'Not available in low data mode',
 } as const;
@@ -244,6 +246,8 @@ const DV: Record<keyof typeof EN, string> = {
   playLive: 'ލައިވް ބަލާ',
   cameraOffline: 'ކެމެރާ އޮފްލައިން',
   lowData: 'ލޯ ޑޭޓާ',
+  fullscreen: 'ފުލް ސްކްރީން',
+  exitFullscreen: 'ފުލް ސްކްރީނުން ނިކުންނަން',
   lowDataHint: 'ލައިވް ވީޑިއޯގެ ބަދަލުގައި ކޮންމެ 5 ސިކުންތަކުން ފޮޓޯއެއް ދައްކާ',
   lowDataUnsupported: 'ލޯ ޑޭޓާ މޯޑުގައި ނުފެނޭނެ',
 };
