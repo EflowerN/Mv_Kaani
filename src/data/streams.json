@@ -108,23 +108,6 @@
       "source": { "name": "kaani.io by Dhiraagu" }
     },
     {
-      "id": "manadhoo-fish-market",
-      "name": "Manadhoo",
-      "name_dv": "މަނަދޫ",
-      "label": "Fish Market",
-      "label_dv": "މަސް މާރުކޭޓް",
-      "atoll": "N",
-      "atoll_dv": "ނ",
-      "kind": "embed",
-      "low_data": false,
-      "embed_url": "https://rtsp.me/embed/TRZhHdhA/",
-      "source": {
-        "name": "Manadhoo Council",
-        "name_dv": "މަނަދޫ ކައުންސިލް",
-        "url": "https://manadhoo.gov.mv/"
-      }
-    },
-    {
       "id": "sarlink-dharanboodhoo-jetty",
       "name": "Dharanboodhoo",
       "name_dv": "ދަރަނބޫދޫ",
