@@ -1,11 +1,28 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, forwardRef } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  forwardRef,
+} from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
-import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
+import {
+  estimateNowPosition,
+  mvtDayProgress,
+  trackFixTimeMs,
+  trackTimeAt,
+} from '../utils/stormClock';
+import { renderWindHeatmap, type WindGrid } from '../utils/windField';
+import { ATOLL_CALM_COLOR, ATOLL_WIND_BANDS } from '../utils/atollSeverity';
+import atollShapes from '../data/atolls.json';
+import { WindParticles } from '../utils/windParticles';
 
 // Vite pre-bundles maplibre-gl, which breaks its default import.meta.url-relative
 // worker lookup; without a worker, GeoJSON sources never load and no overlays draw.
@@ -27,6 +44,7 @@ interface OverlayGeoJson {
   stations: GeoJsonData;
   nodes: GeoJsonData;
   now: GeoJsonData;
+  atolls: GeoJsonData;
 }
 
 export interface MapLibreCanvasHandle {
@@ -40,10 +58,26 @@ interface MapLibreMapCanvasProps {
   now: number;
   activeDay: number | null;
   activeStationName: string | null;
+  /** A moment picked on the track line, or null when a whole day (or nothing) is selected */
+  selectedTime: number | null;
+  wind: WindGrid | null;
+  windEnabled: boolean;
+  /** Strongest model wind (km/h) over each atoll at the selected moment; drives its colour */
+  atollWinds: Record<string, number>;
   onSelectDay: (day: number) => void;
+  onSelectTime: (time: number) => void;
   onSelectStation: (name: string) => void;
   onFallback: () => void;
 }
+
+const MVT_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Indian/Maldives',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 function buildCircleRing(
   lon: number,
@@ -100,6 +134,19 @@ const EQUATOR_GEOJSON: GeoJsonData = {
   ],
 };
 
+// Colour by the strongest wind over the atoll (IMD category bands); -1 = no wind data
+const ATOLL_FILL_COLOR = [
+  'step',
+  ['get', 'wind'],
+  ATOLL_CALM_COLOR,
+  ...ATOLL_WIND_BANDS.flatMap((b) => [b.minKmh, b.color]),
+] as maplibregl.ExpressionSpecification;
+const ATOLL_CALM: maplibregl.ExpressionSpecification = [
+  '<',
+  ['get', 'wind'],
+  ATOLL_WIND_BANDS[0].minKmh,
+];
+
 function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
   return {
     version: 8,
@@ -127,6 +174,11 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
       'kaani-stations': { type: 'geojson', data: initial.stations },
       'kaani-nodes': { type: 'geojson', data: initial.nodes },
       'kaani-now': { type: 'geojson', data: initial.now },
+      'kaani-atolls': {
+        type: 'geojson',
+        data: initial.atolls,
+        attribution: 'Atolls from GeoNames island positions',
+      },
     },
     layers: [
       {
@@ -144,6 +196,27 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
         minzoom: 0,
         maxzoom: 14,
         paint: { 'raster-opacity': 0.72 },
+      },
+      // Atoll geofences, tinted by the strongest wind over them (plain outline when calm)
+      {
+        id: 'kaani-atolls-fill',
+        type: 'fill',
+        source: 'kaani-atolls',
+        paint: {
+          'fill-color': ATOLL_FILL_COLOR,
+          'fill-opacity': ['case', ATOLL_CALM, 0, 0.3],
+        },
+      },
+      {
+        id: 'kaani-atolls-line',
+        type: 'line',
+        source: 'kaani-atolls',
+        layout: { 'line-join': 'round' },
+        paint: {
+          'line-color': ATOLL_FILL_COLOR,
+          'line-width': ['case', ATOLL_CALM, 0.8, 1.5],
+          'line-opacity': ['case', ATOLL_CALM, 0.4, 0.95],
+        },
       },
       {
         id: 'kaani-equator-line',
@@ -219,6 +292,14 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
         paint: { 'line-color': '#fb923c', 'line-width': 3.2, 'line-opacity': 1 },
       },
       {
+        // Invisible, finger-wide copy of the track so the thin line is easy to click
+        id: 'kaani-track-hit',
+        type: 'line',
+        source: 'kaani-track',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#000000', 'line-width': 22, 'line-opacity': 0 },
+      },
+      {
         id: 'kaani-stations-circle',
         type: 'circle',
         source: 'kaani-stations',
@@ -283,7 +364,12 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
       now,
       activeDay,
       activeStationName,
+      selectedTime,
+      wind,
+      windEnabled,
+      atollWinds,
       onSelectDay,
+      onSelectTime,
       onSelectStation,
       onFallback,
     },
@@ -293,6 +379,8 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
     const mapRef = useRef<maplibregl.Map | null>(null);
     const markersRef = useRef<maplibregl.Marker[]>([]);
     const hasFitBoundsRef = useRef(false);
+    const particlesRef = useRef<WindParticles | null>(null);
+    const [mapReady, setMapReady] = useState(false);
 
     const track = useMemo(
       () =>
@@ -306,6 +394,12 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
     const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
     const todayDay = mvtDayProgress(now).day;
     const nowPos = useMemo(() => estimateNowPosition(track, now), [track, now]);
+    // Marker for a moment picked on the line (skipped when it's exactly a daily fix)
+    const pickPos = useMemo(() => {
+      if (selectedTime === null) return null;
+      const onFix = track.some((pt) => Math.abs(trackFixTimeMs(pt.day, now) - selectedTime) < 60_000);
+      return onFix ? null : estimateNowPosition(track, selectedTime);
+    }, [track, selectedTime, now]);
 
     const bounds = useMemo(() => {
       const b = new maplibregl.LngLatBounds();
@@ -422,6 +516,16 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
               };
             }),
         },
+        atolls: {
+          type: 'FeatureCollection',
+          features: atollShapes.features.map((f) => ({
+            ...f,
+            properties: {
+              ...f.properties,
+              wind: atollWinds[f.properties.code] ?? -1,
+            },
+          })),
+        } as GeoJsonData,
         now: {
           type: 'FeatureCollection',
           features: nowPos
@@ -435,12 +539,30 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
             : [],
         },
       };
-    }, [track, storm, points, activeDay, activeTrackPoint, activeStationName, todayDay, nowPos]);
+    }, [
+      track,
+      storm,
+      points,
+      activeDay,
+      activeTrackPoint,
+      activeStationName,
+      todayDay,
+      nowPos,
+      atollWinds,
+    ]);
 
     const overlaysRef = useRef(overlays);
     overlaysRef.current = overlays;
     const onSelectDayRef = useRef(onSelectDay);
     onSelectDayRef.current = onSelectDay;
+    const onSelectTimeRef = useRef(onSelectTime);
+    onSelectTimeRef.current = onSelectTime;
+    const speedUnitRef = useRef(speedUnit);
+    speedUnitRef.current = speedUnit;
+    const trackRef = useRef(track);
+    trackRef.current = track;
+    const nowRef = useRef(now);
+    nowRef.current = now;
     const onSelectStationRef = useRef(onSelectStation);
     onSelectStationRef.current = onSelectStation;
     const onFallbackRef = useRef(onFallback);
@@ -455,6 +577,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         ['kaani-stations', data.stations],
         ['kaani-nodes', data.nodes],
         ['kaani-now', data.now],
+        ['kaani-atolls', data.atolls],
       ];
       for (const [id, geo] of entries) {
         try {
@@ -541,8 +664,27 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
             .addTo(map);
           markersRef.current.push(marker);
         }
+
+        // Moment picked on the track: ring on the line with its MVT time underneath
+        if (pickPos && selectedTime !== null) {
+          const pickEl = document.createElement('div');
+          pickEl.style.cssText =
+            'pointer-events:none;display:flex;flex-direction:column;align-items:center;';
+          const ring = document.createElement('div');
+          ring.style.cssText =
+            'width:16px;height:16px;border-radius:9999px;border:2.5px solid #ffffff;background:rgba(251,146,60,0.55);box-shadow:0 0 0 2px rgba(9,13,20,0.85);';
+          const label = document.createElement('div');
+          label.textContent = `${MVT_TIME.format(selectedTime)} MVT`;
+          label.style.cssText =
+            'margin-top:4px;white-space:nowrap;color:#ffffff;font-family:IBM Plex Sans,sans-serif;font-size:11px;font-weight:600;background:rgba(9,13,20,0.82);padding:1px 6px;border-radius:4px;';
+          pickEl.append(ring, label);
+          const marker = new maplibregl.Marker({ element: pickEl, anchor: 'top', offset: [0, -8] })
+            .setLngLat([pickPos.lon, pickPos.lat])
+            .addTo(map);
+          markersRef.current.push(marker);
+        }
       },
-      [points, track, activeDay, activeStationName, speedUnit, nowPos],
+      [points, track, activeDay, activeStationName, speedUnit, nowPos, pickPos, selectedTime],
     );
 
     const syncMarkersRef = useRef(syncMarkers);
@@ -600,6 +742,12 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
       map.once('load', () => {
         pushGeoJson(map, overlaysRef.current);
         syncMarkersRef.current(map);
+        try {
+          particlesRef.current = new WindParticles(map);
+        } catch {
+          // no 2D canvas: the heatmap still shows, just without particles
+        }
+        setMapReady(true);
       });
 
       // Equator label pinned to the left edge of the view, riding on the line
@@ -629,11 +777,44 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         const day = e.features?.[0]?.properties?.day;
         if (typeof day === 'number') onSelectDayRef.current(day);
       });
+      // Anywhere on the orange line picks that moment (a day node under the finger wins)
+      map.on('click', 'kaani-track-hit', (e) => {
+        const onNode = map.queryRenderedFeatures(e.point, {
+          layers: ['kaani-nodes-circle', 'kaani-stations-circle'],
+        });
+        if (onNode.length) return;
+        const time = trackTimeAt(trackRef.current, e.lngLat.lng, e.lngLat.lat, nowRef.current);
+        if (time !== null) onSelectTimeRef.current(time);
+      });
+      // Tapping an atoll shows its strongest wind in the same pill style as the island labels
+      // (storm markers under the finger take priority)
+      const atollPopup = new maplibregl.Popup({
+        closeButton: false,
+        className: 'kaani-pill-popup',
+        maxWidth: 'none',
+      });
+      map.on('click', 'kaani-atolls-fill', (e) => {
+        const onStorm = map.queryRenderedFeatures(e.point, {
+          layers: ['kaani-nodes-circle', 'kaani-stations-circle', 'kaani-track-hit'],
+        });
+        const props = e.features?.[0]?.properties;
+        if (onStorm.length || !props) return;
+        const windKmh = Number(props.wind);
+        const unit = speedUnitRef.current;
+        const el = document.createElement('div');
+        el.textContent =
+          windKmh >= 0
+            ? `${props.code}. ${props.name} · ${formatSpeed(windKmh / 1.609344, unit, 0)} ${speedUnitLabel(unit)}`
+            : `${props.code}. ${props.name}`;
+        el.style.cssText =
+          'white-space:nowrap;background:rgba(13,15,18,0.92);border:1px solid rgba(255,255,255,0.28);color:#f1f5f9;font-family:IBM Plex Sans,sans-serif;font-variant-numeric:tabular-nums;font-size:11px;font-weight:500;padding:2px 7px;border-radius:4px;';
+        atollPopup.setLngLat(e.lngLat).setDOMContent(el).addTo(map);
+      });
       map.on('click', 'kaani-stations-circle', (e) => {
         const name = e.features?.[0]?.properties?.name;
         if (typeof name === 'string') onSelectStationRef.current(name);
       });
-      for (const layerId of ['kaani-nodes-circle', 'kaani-stations-circle']) {
+      for (const layerId of ['kaani-nodes-circle', 'kaani-stations-circle', 'kaani-track-hit']) {
         map.on('mouseenter', layerId, () => {
           map.getCanvas().style.cursor = 'pointer';
         });
@@ -668,6 +849,9 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         for (const m of markersRef.current) m.remove();
         markersRef.current = [];
         equatorLabel.remove();
+        particlesRef.current?.destroy();
+        particlesRef.current = null;
+        setMapReady(false);
         map.remove();
         mapRef.current = null;
         hasFitBoundsRef.current = false;
@@ -690,6 +874,74 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
         }
       }
     }, [overlays, pushGeoJson, syncMarkers, bounds]);
+
+    // Heatmap image is the expensive part, so only redo it when the wind frame changes
+    const heatmap = useMemo(() => (wind ? renderWindHeatmap(wind) : null), [wind]);
+
+    // Wind heatmap (under the place labels and storm overlays) + animated particles
+    useEffect(() => {
+      const map = mapRef.current;
+      if (!map || !mapReady) return;
+      const particles = particlesRef.current;
+      const show = windEnabled && heatmap !== null;
+
+      try {
+        const src = map.getSource('kaani-wind') as maplibregl.ImageSource | undefined;
+        if (show) {
+          if (src) {
+            src.updateImage({ url: heatmap.url, coordinates: heatmap.coordinates });
+          } else {
+            map.addSource('kaani-wind', {
+              type: 'image',
+              url: heatmap.url,
+              coordinates: heatmap.coordinates,
+            });
+            map.addLayer(
+              {
+                id: 'kaani-wind-heat',
+                type: 'raster',
+                source: 'kaani-wind',
+                paint: {
+                  'raster-opacity': 0.62,
+                  'raster-resampling': 'linear',
+                  'raster-fade-duration': 0,
+                },
+              },
+              'esri-labels',
+            );
+          }
+        }
+        if (map.getLayer('kaani-wind-heat')) {
+          map.setLayoutProperty('kaani-wind-heat', 'visibility', show ? 'visible' : 'none');
+        }
+      } catch {
+        // style mid-reload; the next change retries
+      }
+
+      if (!particles) return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (show && !reduceMotion) {
+        particles.setGrid(wind);
+        particles.start();
+      } else {
+        particles.stop();
+      }
+    }, [mapReady, windEnabled, heatmap, wind]);
+
+    // No point animating particles nobody can see
+    useEffect(() => {
+      const container = containerRef.current;
+      const particles = particlesRef.current;
+      if (!container || !particles || !mapReady || !windEnabled || !wind) return;
+      if (typeof IntersectionObserver === 'undefined') return;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const io = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting && !reduceMotion) particles.start();
+        else particles.stop();
+      });
+      io.observe(container);
+      return () => io.disconnect();
+    }, [mapReady, windEnabled, wind]);
 
     return (
       <div

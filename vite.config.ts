@@ -60,6 +60,17 @@ export default defineConfig({
             },
           },
           {
+            // Hourly wind frames written at build time (scripts/fetch-wind.mjs); last copy offline
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /\/wind\/[^/]+\.json$/.test(url.pathname),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'kaani-wind',
+              networkTimeoutSeconds: 6,
+              expiration: { maxEntries: 60, maxAgeSeconds: 2 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             // Esri satellite + label tiles rarely change
             urlPattern: ({ url }) => url.origin === 'https://server.arcgisonline.com',
             handler: 'CacheFirst',

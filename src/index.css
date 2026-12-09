@@ -151,3 +151,13 @@ html[dir='rtl'] .font-display {
   background-color: rgba(19, 22, 27, 0.9) !important;
   filter: invert(0.85);
 }
+
+/* Map popups styled as the dark label pills used for islands (MapLibre's default is a white card) */
+.kaani-pill-popup .maplibregl-popup-content {
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+.kaani-pill-popup .maplibregl-popup-tip {
+  display: none;
+}

@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Rebuild after each GFS run reaches Open-Meteo (runs at 00/06/12/18 UTC, available a few
+  # hours later) so the map's wind layer, fetched by `npm run build`, stays current
+  schedule:
+    - cron: '20 4,10,16,22 * * *'
 
 permissions:
   contents: read

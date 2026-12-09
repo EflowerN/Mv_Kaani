@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, ImageOff, Maximize2, Minimize2, Play, Video, VideoOff } from 'lucide-react';
+import {
+  ExternalLink,
+  ImageOff,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 import type { LangMode } from '../types/api';
 import { LIVE_STREAMS, snapshotUrl, supportsLowData, type LiveStream } from '../data/streams';
 import { t } from '../utils/i18n';
@@ -9,6 +18,11 @@ const SNAPSHOT_REFRESH_MS = 10_000;
 // Low data mode shows photos instead of video, refreshed a little faster
 const LOW_DATA_REFRESH_MS = 5_000;
 const LOW_DATA_KEY = 'mv-kaani-low-data';
+// A tile has to stay off screen this long before its stream is paused/unloaded, so scrolling
+// past (or a quick flick back) doesn't tear down and restart the video
+const OFFSCREEN_GRACE_MS = 10_000;
+// If YouTube never reports playing (e.g. autoplay blocked), stop covering its player after this
+const YOUTUBE_THUMB_MAX_MS = 8_000;
 
 function readLowData(): boolean {
   try {
@@ -63,6 +77,7 @@ function usePageActive() {
   return active;
 }
 
+// On screen as soon as the tile scrolls into view; off screen only after OFFSCREEN_GRACE_MS away
 function useOnScreen<T extends Element>() {
   const ref = useRef<T | null>(null);
   const [visible, setVisible] = useState(false);
@@ -72,11 +87,20 @@ function useOnScreen<T extends Element>() {
       setVisible(true);
       return;
     }
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
-      rootMargin: '200px',
-    });
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        clearTimeout(hideTimer);
+        if (entry.isIntersecting) setVisible(true);
+        else hideTimer = setTimeout(() => setVisible(false), OFFSCREEN_GRACE_MS);
+      },
+      { rootMargin: '200px' },
+    );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      clearTimeout(hideTimer);
+      io.disconnect();
+    };
   }, []);
   return [ref, visible] as const;
 }
@@ -126,12 +150,35 @@ function YouTubeTile({ stream, active }: { stream: LiveStream; active: boolean }
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   // The player is ~1 MB of script, so it isn't loaded until the tile first scrolls into view
   const [mounted, setMounted] = useState(false);
+  // Player has shown video; until then its black loading screen stays hidden under the thumbnail
+  const [ready, setReady] = useState(false);
   const playing = active && onScreen;
   const id = stream.youtube_id!;
 
   useEffect(() => {
     if (playing) setMounted(true);
   }, [playing]);
+
+  // The embed reports state changes over postMessage once we've said we're listening
+  useEffect(() => {
+    if (!mounted || ready) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== frameRef.current?.contentWindow || typeof e.data !== 'string') return;
+      try {
+        const msg = JSON.parse(e.data);
+        const state = msg.event === 'onStateChange' ? msg.info : msg.info?.playerState;
+        if (state === 1) setReady(true); // 1 = playing
+      } catch {
+        // not a player message
+      }
+    };
+    window.addEventListener('message', onMessage);
+    const fallback = setTimeout(() => setReady(true), YOUTUBE_THUMB_MAX_MS);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      clearTimeout(fallback);
+    };
+  }, [mounted, ready]);
 
   // enablejsapi=1 lets us pause/resume the embed with postMessage commands
   const sendState = () => {
@@ -142,9 +189,17 @@ function YouTubeTile({ stream, active }: { stream: LiveStream; active: boolean }
   };
   useEffect(sendState, [playing]);
 
+  const onFrameLoad = () => {
+    frameRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'listening', id: stream.id, channel: 'widget' }),
+      YOUTUBE_ORIGIN,
+    );
+    sendState();
+  };
+
   return (
     <div ref={ref} className="absolute inset-0">
-      {mounted ? (
+      {mounted && (
         <iframe
           ref={frameRef}
           className="absolute inset-0 h-full w-full"
@@ -153,16 +208,17 @@ function YouTubeTile({ stream, active }: { stream: LiveStream; active: boolean }
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={sendState}
-        />
-      ) : (
-        <img
-          src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
-          alt=""
-          loading="lazy"
-          className="h-full w-full object-cover"
+          onLoad={onFrameLoad}
         />
       )}
+      <img
+        src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
+        alt=""
+        loading="lazy"
+        className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+          ready ? 'opacity-0' : ''
+        }`}
+      />
     </div>
   );
 }
@@ -177,11 +233,13 @@ function HlsTile({
   lang,
   active,
   lowData,
+  controls = true,
 }: {
   stream: LiveStream;
   lang: LangMode;
   active: boolean;
   lowData: boolean;
+  controls?: boolean;
 }) {
   const [ref, onScreen] = useOnScreen<HTMLDivElement>();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -209,9 +267,32 @@ function HlsTile({
       setNeedsTap(false);
       return;
     }
-    videoRef.current?.play().catch((err: unknown) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.play().catch((err: unknown) => {
       if (err instanceof DOMException && err.name === 'NotAllowedError') setNeedsTap(true);
     });
+    // 'playing' can fire before the first frame is on screen (iOS shows black for a few
+    // seconds), so keep the photo up until a frame has been presented / time has moved
+    let cancelled = false;
+    const reveal = () => {
+      if (!cancelled) setPlaying(true);
+    };
+    let frameHandle: number | undefined;
+    const onTime = () => {
+      if (video.currentTime > 0) reveal();
+    };
+    // Older Safari/Firefox lack requestVideoFrameCallback
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      frameHandle = video.requestVideoFrameCallback(reveal);
+    } else {
+      video.addEventListener('timeupdate', onTime);
+    }
+    return () => {
+      cancelled = true;
+      if (frameHandle !== undefined) video.cancelVideoFrameCallback(frameHandle);
+      video.removeEventListener('timeupdate', onTime);
+    };
   }, [live]);
 
   useEffect(() => {
@@ -258,10 +339,15 @@ function HlsTile({
           autoPlay
           muted
           playsInline
-          controls
-          onPlaying={() => setPlaying(true)}
+          controls={controls}
           onError={() => setVideoFailed(true)}
         />
+      )}
+      {/* No photo to cover the wait (e.g. SAR Link's camera): show that it's loading */}
+      {live && !playing && !photoUrl && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[#7d8590]">
+          <Loader2 className="h-5 w-5 animate-spin" />
+        </div>
       )}
       {live && needsTap && (
         <button
@@ -319,12 +405,10 @@ function LowDataSwitch({
   lang,
   on,
   onToggle,
-  dark = false,
 }: {
   lang: LangMode;
   on: boolean;
   onToggle: () => void;
-  dark?: boolean;
 }) {
   const isDv = lang === 'dv';
   return (
@@ -345,11 +429,7 @@ function LowDataSwitch({
       </span>
       <span
         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
-          on
-            ? 'border-emerald-500 bg-emerald-500'
-            : dark
-              ? 'border-[#3a4250] bg-[#1a1f27]'
-              : 'border-[#343c4a] bg-[#222834]'
+          on ? 'border-emerald-500 bg-emerald-500' : 'border-[#343c4a] bg-[#222834]'
         }`}
         aria-hidden="true"
       >
@@ -497,18 +577,15 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
               <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
               {t(lang, 'liveCameras')}
             </span>
-            <div className="flex items-center gap-4">
-              <LowDataSwitch lang={lang} on={lowData} onToggle={toggleLowData} dark />
-              <button
-                type="button"
-                onClick={exitWall}
-                title={t(lang, 'exitFullscreen')}
-                aria-label={t(lang, 'exitFullscreen')}
-                className="rounded p-1 text-[#c9d1d9] hover:bg-white/10 hover:text-white transition cursor-pointer"
-              >
-                <Minimize2 className="h-4 w-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={exitWall}
+              title={t(lang, 'exitFullscreen')}
+              aria-label={t(lang, 'exitFullscreen')}
+              className="rounded p-1 text-[#c9d1d9] hover:bg-white/10 hover:text-white transition cursor-pointer"
+            >
+              <Minimize2 className="h-4 w-4" />
+            </button>
           </div>
         )}
         {/* Wall: fixed-size 16:9 tiles wrapped and centred, so a short last row sits in the middle */}
@@ -531,6 +608,9 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
           }
         >
           {streams.map((stream) => {
+            // The wall is a dedicated monitor view: always full video, never paused for focus
+            const tileLowData = lowData && !wall;
+            const tileActive = active || wall;
             const name = displayName(stream, isDv);
             const label = stream.label ? pick(stream.label, stream.label_dv, isDv) : null;
             return (
@@ -544,23 +624,30 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
                 style={wall ? { width: layout.tileW, height: layout.tileH } : undefined}
               >
                 <div className={wall ? 'absolute inset-0 bg-black' : 'relative aspect-video bg-black'}>
-                  {lowData && !supportsLowData(stream) ? (
+                  {tileLowData && !supportsLowData(stream) ? (
                     <LowDataUnsupported lang={lang} />
-                  ) : lowData && stream.kind === 'youtube' ? (
-                    <HlsTile stream={stream} lang={lang} active={active} lowData />
+                  ) : tileLowData && stream.kind === 'youtube' ? (
+                    <HlsTile stream={stream} lang={lang} active={tileActive} lowData />
                   ) : stream.kind === 'youtube' ? (
-                    <YouTubeTile stream={stream} active={active} />
+                    <YouTubeTile stream={stream} active={tileActive} />
                   ) : stream.kind === 'hls' ? (
-                    <HlsTile stream={stream} lang={lang} active={active} lowData={lowData} />
+                    <HlsTile
+                      stream={stream}
+                      lang={lang}
+                      active={tileActive}
+                      lowData={tileLowData}
+                      controls={!wall}
+                    />
                   ) : (
                     <LinkTile stream={stream} lang={lang} />
                   )}
                 </div>
-                {/* On the wall the caption floats over the top of the picture, clear of the video controls */}
+                {/* On the wall the caption sits along the bottom: CCTV feeds burn their own date,
+                    time and location into the top of the picture */}
                 <div
                   className={
                     wall
-                      ? 'pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 bg-gradient-to-b from-black/70 to-transparent px-2.5 pt-1.5 pb-4'
+                      ? 'pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent px-2.5 pt-4 pb-1.5'
                       : 'flex items-center justify-between gap-2 px-3 py-2'
                   }
                 >

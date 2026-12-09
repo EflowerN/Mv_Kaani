@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "wind": "node scripts/fetch-wind.mjs --force",
+    "prebuild": "node scripts/fetch-wind.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"

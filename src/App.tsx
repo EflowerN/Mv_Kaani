@@ -35,7 +35,7 @@ import type {
   VolunteerItem,
 } from './types/api';
 import { formatMvtTime, formatRelativeTime } from './utils/format';
-import { defaultStormDay, mvtDayProgress } from './utils/stormClock';
+import { defaultStormDay, mvtDayProgress, trackFixTimeMs } from './utils/stormClock';
 import { t } from './utils/i18n';
 
 type TabId = 'overview' | 'weather' | 'news' | 'services';
@@ -104,6 +104,8 @@ export default function App() {
     }
   });
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  // Moment the map's wind layer shows; null = now
+  const [selectedTime, setSelectedTime] = useState<number | null>(null);
   // Coarse clock driving "today" and the interpolated storm position
   const [now, setNow] = useState(() => Date.now());
   const [hotlinesOpen, setHotlinesOpen] = useState(false);
@@ -325,6 +327,17 @@ export default function App() {
   const todayDay = mvtDayProgress(now).day;
   const activeDay = selectedDay ?? defaultStormDay(kaani, now);
 
+  // Picking a day shows that day's track fix (today shows now); picking a point on the
+  // track line shows that exact moment and selects its day
+  const selectDay = (day: number) => {
+    setSelectedDay(day);
+    setSelectedTime(day === todayDay ? null : trackFixTimeMs(day, now));
+  };
+  const selectTime = (time: number) => {
+    setSelectedTime(time);
+    setSelectedDay(mvtDayProgress(time).day);
+  };
+
   const activeAlertCount = (met?.alerts ?? []).filter((a) => a.active).length;
 
   const navItems: { id: TabId; label: string; icon: React.ReactNode; dot?: boolean }[] = [
@@ -524,7 +537,9 @@ export default function App() {
                     speedUnit={speedUnit}
                     now={now}
                     selectedDay={activeDay}
-                    onSelectDay={setSelectedDay}
+                    selectedTime={selectedTime}
+                    onSelectDay={selectDay}
+                    onSelectTime={selectTime}
                   />
                 </ErrorBoundary>
 
@@ -534,7 +549,7 @@ export default function App() {
                   speedUnit={speedUnit}
                   selectedDay={activeDay}
                   todayDay={todayDay}
-                  onSelectDay={setSelectedDay}
+                  onSelectDay={selectDay}
                 />
 
                 {/* Quick Snapshot Strip (Malé + Tide) */}
