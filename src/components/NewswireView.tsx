@@ -16,26 +16,18 @@ import {
 } from '../utils/format';
 import { t } from '../utils/i18n';
 
-export function NewsCard({
-  item,
-  lang = 'en',
-  onInspect,
-}: {
-  item: NewsItem;
-  lang?: LangMode;
-  onInspect?: (id: string) => void;
-}) {
+export function NewsCard({ item }: { item: NewsItem }) {
   const rtl = isThaanaText(item.title, item.language);
 
   return (
-    <article className="group surface rounded-lg hover:border-[#343c4a] transition overflow-hidden flex flex-col">
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group surface rounded-lg hover:border-[#343c4a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#89b4d9] transition overflow-hidden flex flex-col"
+    >
       {item.image_url && (
-        <a
-          href={item.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="relative block aspect-[16/9] bg-[#0c1016] overflow-hidden"
-        >
+        <div className="relative block aspect-[16/9] bg-[#0c1016] overflow-hidden">
           <img
             src={item.image_url}
             alt=""
@@ -59,15 +51,12 @@ export function NewsCard({
           >
             {item.title}
           </span>
-        </a>
+        </div>
       )}
 
       <div className="p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
         {!item.image_url && (
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
+          <span
             dir={rtl ? 'rtl' : 'ltr'}
             className={`block break-words group-hover:text-white transition ${
               rtl
@@ -76,7 +65,7 @@ export function NewsCard({
             }`}
           >
             {item.title}
-          </a>
+          </span>
         )}
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#7d8590]">
@@ -89,22 +78,8 @@ export function NewsCard({
             {formatRelativeTime(item.published_at)}
           </span>
         </div>
-
-        <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#6e7681]">
-          <div className="flex items-center gap-3">
-            {onInspect && (
-              <button
-                type="button"
-                onClick={() => onInspect(item.id)}
-                className="text-[#8b949e] hover:text-[#e6e9ee] transition cursor-pointer"
-              >
-                {t(lang, 'details')}
-              </button>
-            )}
-          </div>
-        </div>
       </div>
-    </article>
+    </a>
   );
 }
 
@@ -414,8 +389,6 @@ export function NewswireView({
   const [loadingTweets, setLoadingTweets] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
-  const [inspectedNews, setInspectedNews] = useState<NewsItem | null>(null);
-  const [inspectLoading, setInspectLoading] = useState(false);
 
   useEffect(() => {
     setSubTab(initialSubTab);
@@ -480,19 +453,6 @@ export function NewswireView({
       fetchTweets(null, false);
     }
   }, [subTab, fetchNews, fetchTweets]);
-
-  const handleInspectNews = async (newsId: string) => {
-    setInspectLoading(true);
-    try {
-      const detail = await api.getNewsItem(newsId);
-      setInspectedNews(detail);
-    } catch {
-      const local = newsItems.find((n) => n.id === newsId) ?? null;
-      setInspectedNews(local);
-    } finally {
-      setInspectLoading(false);
-    }
-  };
 
   const newsSources = sources.filter((s) => s.source !== 'twitter');
   const filteredTweets =
@@ -638,12 +598,7 @@ export function NewswireView({
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {newsItems.map((item) => (
-                <NewsCard
-                  key={item.id}
-                  item={item}
-                  lang={lang}
-                  onInspect={handleInspectNews}
-                />
+                <NewsCard key={item.id} item={item} />
               ))}
             </div>
           )}
@@ -707,84 +662,6 @@ export function NewswireView({
         </div>
       )}
 
-      {/* Article Details Modal */}
-      {(inspectedNews || inspectLoading) && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={() => setInspectedNews(null)}
-        >
-          <div
-            className="surface w-full max-w-lg rounded-lg overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#242933] px-4 py-3">
-              <span className="text-xs font-medium text-[#9aa4b2] font-sans">
-                {inspectedNews?.source_name || t(lang, 'details')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setInspectedNews(null)}
-                className="rounded p-1 text-[#7d8590] hover:bg-[#1f242e] hover:text-white cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            {inspectLoading && !inspectedNews ? (
-              <div className="p-8 text-center text-xs text-[#7d8590]">
-                {t(lang, 'loading')}
-              </div>
-            ) : (
-              inspectedNews && (
-                <div className="p-4 space-y-4">
-                  {inspectedNews.image_url && (
-                    <img
-                      src={inspectedNews.image_url}
-                      alt=""
-                      className="w-full max-h-56 object-cover rounded border border-[#242933]"
-                    />
-                  )}
-                  <h3
-                    dir={isThaanaText(inspectedNews.title, inspectedNews.language) ? 'rtl' : 'ltr'}
-                    className={
-                      isThaanaText(inspectedNews.title, inspectedNews.language)
-                        ? 'font-dv text-xl text-[#f1f3f5] text-right'
-                        : 'font-sans text-base font-semibold text-[#f1f3f5] text-left'
-                    }
-                  >
-                    {inspectedNews.title}
-                  </h3>
-                  <dl className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded overflow-hidden text-xs">
-                    <div className="bg-[#0f1217] p-2.5">
-                      <dt className="text-[#7d8590]">{t(lang, 'outlet')}</dt>
-                      <dd className="text-[#e6e9ee] mt-0.5 font-sans">
-                        {inspectedNews.source_name}
-                      </dd>
-                    </div>
-                    <div className="bg-[#0f1217] p-2.5">
-                      <dt className="text-[#7d8590]">{t(lang, 'published')}</dt>
-                      <dd className="text-[#e6e9ee] mt-0.5">
-                        <span dir="ltr" className="num">
-                          {formatMvtTime(inspectedNews.published_at, { withDate: true })}
-                        </span>
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="flex justify-end">
-                    <a
-                      href={inspectedNews.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded bg-[#f1f3f5] px-3.5 py-2 text-xs font-semibold text-[#0d0f12] hover:bg-white transition"
-                    >
-                      {t(lang, 'openOriginal')} <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
