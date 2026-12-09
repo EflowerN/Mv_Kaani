@@ -5,12 +5,15 @@
       "name": "Fuvahmulah",
       "name_dv": "ފުވައްމުލައް",
       "label": "Genmiskih Magu",
+      "label_dv": "ގެންމިސްކިތް މަގު",
       "atoll": "Gn",
       "atoll_dv": "ޏ",
       "kind": "youtube",
+      "low_data": true,
       "youtube_id": "dJ3lcom_xk8",
       "source": {
         "name": "Fuvahmulah City Council",
+        "name_dv": "ފުވައްމުލައް ސިޓީ ކައުންސިލް",
         "url": "https://www.youtube.com/live/dJ3lcom_xk8"
       }
     },
@@ -23,19 +26,9 @@
       "atoll": "K",
       "atoll_dv": "ކ",
       "kind": "hls",
+      "low_data": true,
       "hls_url": "https://kaani.io/live/c7c283cbe058b_sd/index.m3u8",
       "snapshot_url": "https://kaani.io/snap/c7c283cbe058b.jpg",
-      "source": { "name": "kaani.io by Dhiraagu" }
-    },
-    {
-      "id": "kaani-villimale",
-      "name": "Villimalé",
-      "name_dv": "ވިލިމާލެ",
-      "atoll": "K",
-      "atoll_dv": "ކ",
-      "kind": "hls",
-      "hls_url": "https://kaani.io/live/c657509e12ca7_sd/index.m3u8",
-      "snapshot_url": "https://kaani.io/snap/c657509e12ca7.jpg",
       "source": { "name": "kaani.io by Dhiraagu" }
     },
     {
@@ -45,6 +38,7 @@
       "atoll": "B",
       "atoll_dv": "ބ",
       "kind": "hls",
+      "low_data": true,
       "label": "Eydhafushi Operation Center",
       "label_dv": "އޭދަފުޝި އޮޕެރޭޝަން ސެންޓަރ",
       "hls_url": "https://kaani.io/live/c1749cde3d7cd_sd/index.m3u8",
@@ -60,6 +54,7 @@
       "label": "Dhiraagu Ari Operations Centre",
       "label_dv": "ދިރާގު އަރި އޮޕެރޭޝަންސް ސެންޓަރ",
       "kind": "hls",
+      "low_data": true,
       "hls_url": "https://kaani.io/live/c3332a0422285_sd/index.m3u8",
       "snapshot_url": "https://kaani.io/snap/c3332a0422285.jpg",
       "source": { "name": "kaani.io by Dhiraagu" }
@@ -73,6 +68,7 @@
       "label": "Dhiraagu Ari Operations Centre",
       "label_dv": "ދިރާގު އަރި އޮޕެރޭޝަންސް ސެންޓަރ",
       "kind": "hls",
+      "low_data": true,
       "hls_url": "https://kaani.io/live/c09580a7e124c_sd/index.m3u8",
       "snapshot_url": "https://kaani.io/snap/c09580a7e124c.jpg",
       "source": { "name": "kaani.io by Dhiraagu" }
@@ -86,6 +82,7 @@
       "atoll": "F",
       "atoll_dv": "ފ",
       "kind": "hls",
+      "low_data": false,
       "hls_url": "https://jettycam.sarlink.net/hls/stream.m3u8",
       "source": { "name": "SAR Link" }
     }

@@ -11,8 +11,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // Show an in-app "update available" prompt instead of silently swapping versions
-      registerType: 'prompt',
+      // New versions activate and reload the page on their own, with no prompt
+      registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         id: './',
@@ -85,7 +85,9 @@ export default defineConfig({
           },
           {
             // Live camera snapshots are cache-busted every refresh; caching them would only fill quota
-            urlPattern: ({ url }) => url.origin === 'https://kaani.io',
+            urlPattern: ({ url }) =>
+              url.origin === 'https://kaani.io' ||
+              (url.origin === 'https://i.ytimg.com' && url.pathname.endsWith('_live.jpg')),
             handler: 'NetworkOnly',
           },
           {

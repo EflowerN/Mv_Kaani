@@ -16,7 +16,7 @@ import { CycloneTrackMap } from './components/CycloneTrackMap';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HotlinesModal } from './components/HotlinesModal';
 import { NewsCard, NewswireView, TweetCard } from './components/NewswireView';
-import { PwaUpdatePrompt } from './components/PwaUpdatePrompt';
+import { PwaUpdater } from './components/PwaUpdater';
 import { ResourcesStatusView } from './components/ResourcesStatusView';
 import { SeverityTimeline } from './components/SeverityTimeline';
 import { VolunteerBanner } from './components/VolunteerBanner';
@@ -703,7 +703,7 @@ export default function App() {
         )}
       </main>
 
-      <PwaUpdatePrompt lang={lang} />
+      <PwaUpdater lang={lang} />
 
       {/* Fixed Mobile-First Bottom Navigation Bar */}
       <nav

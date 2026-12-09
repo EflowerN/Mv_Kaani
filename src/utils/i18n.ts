@@ -114,15 +114,14 @@ const EN = {
   offlineTitle: 'You are offline',
   offlineBody: 'Showing saved data',
   dataAsOf: 'as of',
-  updateAvailable: 'A new version of MV Kaani is available',
-  updateReload: 'Update',
-  updateLater: 'Later',
   offlineReady: 'MV Kaani is ready to work offline',
   alertUntil: 'In effect until',
   liveCameras: 'Live cameras',
-  liveCamerasCredit: 'Streams from',
   playLive: 'Watch live',
   cameraOffline: 'Camera offline',
+  lowData: 'Low data',
+  lowDataHint: 'Show a photo every 5 seconds instead of live video',
+  lowDataUnsupported: 'Not available in low data mode',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -239,15 +238,14 @@ const DV: Record<keyof typeof EN, string> = {
   offlineTitle: 'އިންޓަނެޓާ ގުޅިފައެއް ނުވޭ',
   offlineBody: 'ފެންނަނީ ރައްކާކޮށްފައިވާ މަޢުލޫމާތު',
   dataAsOf: 'އަޕްޑޭޓް',
-  updateAvailable: 'އެމްވީ ކާނީގެ އާ ވަރޝަނެއް ލިބެން އެބަހުއްޓެވެ',
-  updateReload: 'އަޕްޑޭޓް',
-  updateLater: 'ފަހުން',
   offlineReady: 'އިންޓަނެޓް ނެތަސް އެމްވީ ކާނީ ބޭނުންކުރެވޭނެ',
   alertUntil: 'ނިމޭނީ',
   liveCameras: 'ލައިވް ކެމެރާ',
-  liveCamerasCredit: 'ސްޓްރީމްތައް:',
   playLive: 'ލައިވް ބަލާ',
   cameraOffline: 'ކެމެރާ އޮފްލައިން',
+  lowData: 'ލޯ ޑޭޓާ',
+  lowDataHint: 'ލައިވް ވީޑިއޯގެ ބަދަލުގައި ކޮންމެ 5 ސިކުންތަކުން ފޮޓޯއެއް ދައްކާ',
+  lowDataUnsupported: 'ލޯ ޑޭޓާ މޯޑުގައި ނުފެނޭނެ',
 };
 
 export type CopyKey = keyof typeof EN;
