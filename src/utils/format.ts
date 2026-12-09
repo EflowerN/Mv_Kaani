@@ -198,6 +198,7 @@ export function alertLevelStyle(level: AlertLevel): {
   border: string;
   bg: string;
   dot: string;
+  hex: string;
 } {
   switch (level) {
     case 'red':
@@ -207,6 +208,7 @@ export function alertLevelStyle(level: AlertLevel): {
         border: 'border-[#d94848]/45',
         bg: 'bg-[#1c1315]',
         dot: 'bg-[#d94848]',
+        hex: '#d94848',
       };
     case 'orange':
       return {
@@ -215,6 +217,7 @@ export function alertLevelStyle(level: AlertLevel): {
         border: 'border-[#d97736]/45',
         bg: 'bg-[#1c1612]',
         dot: 'bg-[#d97736]',
+        hex: '#d97736',
       };
     case 'yellow':
       return {
@@ -223,6 +226,7 @@ export function alertLevelStyle(level: AlertLevel): {
         border: 'border-[#c99b32]/45',
         bg: 'bg-[#1a1811]',
         dot: 'bg-[#c99b32]',
+        hex: '#c99b32',
       };
     case 'white':
       return {
@@ -231,6 +235,7 @@ export function alertLevelStyle(level: AlertLevel): {
         border: 'border-zinc-500/40',
         bg: 'bg-[#17191e]',
         dot: 'bg-zinc-200',
+        hex: '#e4e4e7',
       };
     default:
       return {
@@ -239,6 +244,7 @@ export function alertLevelStyle(level: AlertLevel): {
         border: 'border-[#242933]',
         bg: 'bg-[#13161b]',
         dot: 'bg-emerald-500',
+        hex: '#10b981',
       };
   }
 }

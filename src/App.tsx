@@ -517,12 +517,7 @@ export default function App() {
           <>
             {tab === 'overview' && (
               <div className="space-y-5">
-                <AlertsBanner
-                  alerts={met?.alerts ?? []}
-                  lang={lang}
-                  capturedAt={met?.captured_at}
-                  compact
-                />
+                <AlertsBanner alerts={met?.alerts ?? []} lang={lang} capturedAt={met?.captured_at} />
 
                 <VolunteerBanner
                   volunteers={volunteers}

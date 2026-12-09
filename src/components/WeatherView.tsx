@@ -5,7 +5,6 @@ import type {
   KaaniPoint,
   KaaniResponse,
   LangMode,
-  MetAlert,
   MetArea,
   MetForecastResponse,
   MetResponse,
@@ -22,7 +21,6 @@ import {
   speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
-import { AlertsBanner } from './AlertsBanner';
 import { LiveStreamsSection } from './LiveStreamsSection';
 import { WindArrow } from './WindArrow';
 
@@ -159,18 +157,6 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
     return { point: best, isNearest: true };
   }, [activeIsland, kaani?.points]);
 
-  // Resolve island-scoped alerts (matching atoll or nationwide)
-  const scopedAlerts = useMemo<MetAlert[]>(() => {
-    const all = met?.alerts ?? [];
-    if (!activeIsland?.atollCode) return all;
-    const code = activeIsland.atollCode.toLowerCase();
-    return all.filter(
-      (a) =>
-        a.atolls.length === 0 ||
-        a.atolls.some((at) => at.toLowerCase() === code),
-    );
-  }, [met?.alerts, activeIsland?.atollCode]);
-
   // Resolve local/nearby 24h rainfall stations for the selected island
   const scopedRainfall = useMemo<RainfallStation[]>(() => {
     const all = met?.rainfall?.stations ?? [];
@@ -269,9 +255,6 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
           </button>
         </div>
       </div>
-
-      {/* Island-Scoped Alerts Banner */}
-      <AlertsBanner alerts={scopedAlerts} lang={lang} capturedAt={met?.captured_at} />
 
       {/* Live cameras (src/data/streams.json), this island's first */}
       <LiveStreamsSection
