@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
-  Eye,
-  Heart,
-  MessageCircle,
-  Repeat2,
   Search,
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { LangMode, NewsItem, SourceStatus, TweetItem } from '../types/api';
 import {
-  formatCompactNumber,
   formatMvtTime,
   formatRelativeTime,
   isThaanaText,
@@ -31,13 +28,13 @@ export function NewsCard({
   const rtl = isThaanaText(item.title, item.language);
 
   return (
-    <article className="group surface rounded-lg hover:border-[#343c4a] transition overflow-hidden flex flex-col sm:flex-row">
+    <article className="group surface rounded-lg hover:border-[#343c4a] transition overflow-hidden flex flex-col">
       {item.image_url && (
         <a
           href={item.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="sm:w-32 sm:shrink-0 aspect-[16/9] sm:aspect-auto bg-[#0c1016] overflow-hidden block"
+          className="relative block aspect-[16/9] bg-[#0c1016] overflow-hidden"
         >
           <img
             src={item.image_url}
@@ -45,12 +42,43 @@ export function NewsCard({
             loading="lazy"
             className="h-full w-full object-cover"
             onError={(e) => {
-              (e.currentTarget.parentElement as HTMLElement).style.display = 'none';
+              (e.currentTarget as HTMLElement).style.display = 'none';
             }}
           />
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[#0c1016] via-[#0c1016]/70 to-transparent"
+          />
+          <span
+            dir={rtl ? 'rtl' : 'ltr'}
+            className={`absolute inset-x-0 bottom-0 block p-3.5 break-words group-hover:text-white transition ${
+              rtl
+                ? 'font-dv text-[24px] font-semibold leading-snug text-[#f2f5f9] text-right'
+                : 'font-sans text-[21px] font-semibold leading-snug text-[#f2f5f9] text-left'
+            }`}
+          >
+            {item.title}
+          </span>
         </a>
       )}
+
       <div className="p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+        {!item.image_url && (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            dir={rtl ? 'rtl' : 'ltr'}
+            className={`block break-words group-hover:text-white transition ${
+              rtl
+                ? 'font-dv text-[24px] font-semibold leading-snug text-[#e6e9ee] text-right'
+                : 'font-sans text-[21px] font-semibold leading-snug text-[#e6e9ee] text-left'
+            }`}
+          >
+            {item.title}
+          </a>
+        )}
+
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#7d8590]">
           <span className="font-medium text-[#c9d1d9] font-sans">{item.source_name}</span>
           <span
@@ -62,24 +90,7 @@ export function NewsCard({
           </span>
         </div>
 
-        <a
-          href={item.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          dir={rtl ? 'rtl' : 'ltr'}
-          className={`block group-hover:text-white transition ${
-            rtl
-              ? 'font-dv text-[16px] text-[#e6e9ee] text-right'
-              : 'font-sans text-[14px] font-medium leading-snug text-[#e6e9ee] text-left'
-          }`}
-        >
-          {item.title}
-        </a>
-
         <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#6e7681]">
-          <span dir="ltr" className="num">
-            {formatMvtTime(item.published_at, { withDate: true })} MVT
-          </span>
           <div className="flex items-center gap-3">
             {onInspect && (
               <button
@@ -90,14 +101,6 @@ export function NewsCard({
                 {t(lang, 'details')}
               </button>
             )}
-            <a
-              href={item.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[#89b4d9] hover:text-white transition"
-            >
-              {t(lang, 'read')} <ExternalLink className="h-3 w-3" />
-            </a>
           </div>
         </div>
       </div>
@@ -150,9 +153,13 @@ function splitTweetParagraphs(raw: string): TextSegment[] {
 export function TweetCard({
   tweet,
   onOpenImage,
+  lang = 'en',
+  className = '',
 }: {
   tweet: TweetItem;
-  onOpenImage?: (url: string) => void;
+  onOpenImage?: (images: string[], index: number) => void;
+  lang?: LangMode;
+  className?: string;
 }) {
   const photos = tweet.media.filter((m) => m.url || m.thumbnail_url);
   const fallbackImg = !photos.length && tweet.image_url ? [tweet.image_url] : [];
@@ -163,101 +170,209 @@ export function TweetCard({
 
   const cleanText = tweet.text.replace(/https:\/\/t\.co\/\w+/g, '').trim();
   const segments = splitTweetParagraphs(cleanText || tweet.text);
+  const accountName = tweet.display_name || `@${tweet.username}`;
+  const [imgIndex, setImgIndex] = useState(0);
+  const safeImgIndex = Math.min(imgIndex, Math.max(0, imageUrls.length - 1));
+  const [expanded, setExpanded] = useState(false);
+
+  const openModal = () => setExpanded(true);
 
   return (
-    <article className="surface rounded-lg p-3.5 space-y-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <div dir="ltr" className="min-w-0 flex items-baseline gap-1.5 font-sans">
-          <span className="text-xs font-semibold text-[#f1f3f5] truncate">
-            {tweet.display_name || `@${tweet.username}`}
+    <>
+      <article
+        onClick={openModal}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openModal();
+          }
+        }}
+        className={`surface rounded-lg p-3.5 space-y-2.5 cursor-pointer flex flex-col ${className}`}
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-[#7d8590]">
+          <span className="font-medium text-[#c9d1d9] font-sans">{accountName}</span>
+          <span
+            dir="ltr"
+            className="num"
+            title={formatMvtTime(tweet.published_at, { withDate: true }) + ' MVT'}
+          >
+            {formatRelativeTime(tweet.published_at)}
           </span>
-          <span className="text-[11px] text-[#7d8590] truncate">@{tweet.username}</span>
         </div>
 
-        <a
-          href={tweet.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          dir="ltr"
-          className="inline-flex items-center gap-1 num text-[11px] text-[#7d8590] hover:text-[#e6e9ee] shrink-0"
-          title={formatMvtTime(tweet.published_at, { withDate: true }) + ' MVT'}
-        >
-          {formatRelativeTime(tweet.published_at)}
-          <ExternalLink className="h-3 w-3" />
-        </a>
-      </div>
-
-      <div className="space-y-2">
-        {segments.map((seg, idx) => (
-          <p
-            key={idx}
-            dir={seg.isDv ? 'rtl' : 'ltr'}
-            className={`whitespace-pre-line break-words ${
-              seg.isDv
-                ? 'font-dv text-[15px] text-[#e6e9ee] text-right'
-                : 'font-sans text-[13px] leading-relaxed text-[#d0d7de] text-left'
-            }`}
-          >
-            {seg.text}
-          </p>
-        ))}
-      </div>
-
-      {imageUrls.length > 0 && (
-        <div className={`grid gap-1.5 ${imageUrls.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
-          {imageUrls.slice(0, 4).map((src, idx) => (
-            <button
-              key={`${src}-${idx}`}
-              type="button"
-              onClick={() => onOpenImage?.(src)}
-              className="relative overflow-hidden rounded border border-[#242933] bg-[#0c1016] block cursor-zoom-in"
+        <div className="shrink-0 whitespace-pre-line break-words line-clamp-4">
+          {segments.map((seg, idx) => (
+            <span
+              key={idx}
+              dir={seg.isDv ? 'rtl' : 'ltr'}
+              className={
+                seg.isDv
+                  ? 'font-dv text-[15px] text-[#e6e9ee]'
+                  : 'font-sans text-[13px] leading-relaxed text-[#d0d7de]'
+              }
             >
-              <img
-                src={src}
-                alt="Official bulletin attachment"
-                loading="lazy"
-                className={`w-full object-cover ${imageUrls.length === 1 ? 'max-h-72' : 'h-36'}`}
-              />
-            </button>
+              {seg.text}
+              {idx < segments.length - 1 ? '\n\n' : ''}
+            </span>
           ))}
         </div>
-      )}
 
+        {imageUrls.length > 0 && (
+          <div className="relative flex-1 min-h-64 overflow-hidden rounded border border-[#242933] bg-[#0c1016]">
+            <img
+              src={imageUrls[safeImgIndex]}
+              alt="Official bulletin attachment"
+              loading="lazy"
+              className="h-full w-full object-cover cursor-zoom-in"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenImage?.(imageUrls, safeImgIndex);
+              }}
+            />
+            {imageUrls.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImgIndex((i) => (i - 1 + imageUrls.length) % imageUrls.length);
+                  }}
+                  aria-label={t(lang, 'previous')}
+                  className="absolute start-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-1.5 text-white hover:bg-black/70 transition cursor-pointer"
+                >
+                  <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setImgIndex((i) => (i + 1) % imageUrls.length);
+                  }}
+                  aria-label={t(lang, 'next')}
+                  className="absolute end-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-1.5 text-white hover:bg-black/70 transition cursor-pointer"
+                >
+                  <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+                </button>
+                <div className="absolute bottom-2 inset-x-0 flex justify-center gap-1.5 pointer-events-none">
+                  {imageUrls.map((src, i) => (
+                    <span
+                      key={`${src}-${i}`}
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        i === safeImgIndex ? 'bg-white' : 'bg-white/40'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </article>
+
+      {expanded && (
+        <TweetModal
+          accountName={accountName}
+          segments={segments}
+          imageUrls={imageUrls}
+          url={tweet.url}
+          lang={lang}
+          onOpenImage={onOpenImage}
+          onClose={() => setExpanded(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function TweetModal({
+  accountName,
+  segments,
+  imageUrls,
+  url,
+  lang,
+  onOpenImage,
+  onClose,
+}: {
+  accountName: string;
+  segments: TextSegment[];
+  imageUrls: string[];
+  url: string;
+  lang: LangMode;
+  onOpenImage?: (images: string[], index: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      onClick={onClose}
+    >
       <div
-        dir="ltr"
-        className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#20252f] text-[11px] num text-[#7d8590]"
+        className="surface w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-lg"
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3.5">
-          {tweet.metrics?.retweets !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <Repeat2 className="h-3.5 w-3.5" />
-              {formatCompactNumber(tweet.metrics.retweets)}
-            </span>
-          )}
-          {tweet.metrics?.likes !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <Heart className="h-3.5 w-3.5" />
-              {formatCompactNumber(tweet.metrics.likes)}
-            </span>
-          )}
-          {tweet.metrics?.replies !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <MessageCircle className="h-3.5 w-3.5" />
-              {formatCompactNumber(tweet.metrics.replies)}
-            </span>
-          )}
-          {tweet.metrics?.views !== undefined && (
-            <span className="inline-flex items-center gap-1">
-              <Eye className="h-3.5 w-3.5" />
-              {formatCompactNumber(tweet.metrics.views)}
-            </span>
-          )}
+        <div className="sticky top-0 flex items-center justify-between border-b border-[#242933] bg-[#13161b] px-4 py-3">
+          <span className="text-xs font-medium text-[#c9d1d9] font-sans">{accountName}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-[#7d8590] hover:bg-[#1f242e] hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
-        <span className="text-[11px] text-[#6e7681]">
-          {formatMvtTime(tweet.published_at, { withDate: true })}
-        </span>
+
+        <div className="space-y-4 p-4">
+          <div className="space-y-2">
+            {segments.map((seg, idx) => (
+              <p
+                key={idx}
+                dir={seg.isDv ? 'rtl' : 'ltr'}
+                className={`whitespace-pre-line break-words ${
+                  seg.isDv
+                    ? 'font-dv text-[16px] text-[#e6e9ee] text-right'
+                    : 'font-sans text-[14px] leading-relaxed text-[#d0d7de] text-left'
+                }`}
+              >
+                {seg.text}
+              </p>
+            ))}
+          </div>
+
+          {imageUrls.length > 0 && (
+            <div className="space-y-2">
+              {imageUrls.map((src, i) => (
+                <button
+                  key={`${src}-${i}`}
+                  type="button"
+                  onClick={() => onOpenImage?.(imageUrls, i)}
+                  className="block w-full overflow-hidden rounded border border-[#242933] bg-[#0c1016] cursor-zoom-in"
+                >
+                  <img
+                    src={src}
+                    alt="Official bulletin attachment"
+                    loading="lazy"
+                    className="w-full object-contain"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-end border-t border-[#242933] pt-3">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded bg-[#f1f3f5] px-3.5 py-2 text-xs font-semibold text-[#0d0f12] hover:bg-white transition"
+            >
+              {t(lang, 'openOriginal')} <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        </div>
       </div>
-    </article>
+    </div>
   );
 }
 
@@ -273,7 +388,7 @@ interface NewswireViewProps {
   sources: SourceStatus[];
   lang: LangMode;
   initialSubTab?: 'news' | 'tweets';
-  onOpenImage: (url: string) => void;
+  onOpenImage: (images: string[], index: number) => void;
 }
 
 export function NewswireView({
@@ -563,9 +678,15 @@ export function NewswireView({
               {t(lang, 'noTweetsMatch')}
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3">
+            <div className="columns-1 lg:columns-2 gap-3">
               {filteredTweets.map((tweet) => (
-                <TweetCard key={tweet.id} tweet={tweet} onOpenImage={onOpenImage} />
+                <TweetCard
+                  key={tweet.id}
+                  tweet={tweet}
+                  lang={lang}
+                  onOpenImage={onOpenImage}
+                  className="mb-3 break-inside-avoid"
+                />
               ))}
             </div>
           )}
