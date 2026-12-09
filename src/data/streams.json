@@ -5,7 +5,7 @@
       "name": "Fuvahmulah",
       "name_dv": "ފުވައްމުލައް",
       "label": "Genmiskih Magu",
-      "label_dv": "ގެންމިސްކިތް މަގު",
+      "label_dv": "ގެއްމިސްކިތް މަގު",
       "atoll": "Gn",
       "atoll_dv": "ޏ",
       "kind": "youtube",
@@ -15,6 +15,40 @@
         "name": "Fuvahmulah City Council",
         "name_dv": "ފުވައްމުލައް ސިޓީ ކައުންސިލް",
         "url": "https://www.youtube.com/live/dJ3lcom_xk8"
+      }
+    },
+    {
+      "id": "fuvahmulah-genmiskih-fanno",
+      "name": "Fuvahmulah",
+      "name_dv": "ފުވައްމުލައް",
+      "label": "Genmiskih Fanno",
+      "label_dv": "ގެއްމިސްކިތް ފަންނޮ",
+      "atoll": "Gn",
+      "atoll_dv": "ޏ",
+      "kind": "youtube",
+      "low_data": true,
+      "youtube_id": "HMmVUTWDN3s",
+      "source": {
+        "name": "Fuvahmulah City Council",
+        "name_dv": "ފުވައްމުލައް ސިޓީ ކައުންސިލް",
+        "url": "https://www.youtube.com/live/HMmVUTWDN3s"
+      }
+    },
+    {
+      "id": "fuvahmulah-fish-market",
+      "name": "Fuvahmulah",
+      "name_dv": "ފުވައްމުލައް",
+      "label": "Fish Market",
+      "label_dv": "މަސް މާރުކޭޓް",
+      "atoll": "Gn",
+      "atoll_dv": "ޏ",
+      "kind": "youtube",
+      "low_data": true,
+      "youtube_id": "GW5qgbT80oA",
+      "source": {
+        "name": "Fuvahmulah City Council",
+        "name_dv": "ފުވައްމުލައް ސިޓީ ކައުންސިލް",
+        "url": "https://www.youtube.com/live/GW5qgbT80oA"
       }
     },
     {
@@ -74,6 +108,23 @@
       "source": { "name": "kaani.io by Dhiraagu" }
     },
     {
+      "id": "manadhoo-fish-market",
+      "name": "Manadhoo",
+      "name_dv": "މަނަދޫ",
+      "label": "Fish Market",
+      "label_dv": "މަސް މާރުކޭޓް",
+      "atoll": "N",
+      "atoll_dv": "ނ",
+      "kind": "embed",
+      "low_data": false,
+      "embed_url": "https://rtsp.me/embed/TRZhHdhA/",
+      "source": {
+        "name": "Manadhoo Council",
+        "name_dv": "މަނަދޫ ކައުންސިލް",
+        "url": "https://manadhoo.gov.mv/"
+      }
+    },
+    {
       "id": "sarlink-dharanboodhoo-jetty",
       "name": "Dharanboodhoo",
       "name_dv": "ދަރަނބޫދޫ",
@@ -84,6 +135,7 @@
       "kind": "hls",
       "low_data": false,
       "hls_url": "https://jettycam.sarlink.net/hls/stream.m3u8",
+      "hls_cors": true,
       "source": { "name": "SAR Link" }
     }
   ]

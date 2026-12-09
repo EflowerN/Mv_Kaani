@@ -9,8 +9,15 @@ import {
   Video,
   VideoOff,
 } from 'lucide-react';
+import type HlsPlayer from 'hls.js';
 import type { LangMode } from '../types/api';
-import { LIVE_STREAMS, snapshotUrl, supportsLowData, type LiveStream } from '../data/streams';
+import {
+  LIVE_STREAMS,
+  embedPlayerUrl,
+  snapshotUrl,
+  supportsLowData,
+  type LiveStream,
+} from '../data/streams';
 import { t } from '../utils/i18n';
 
 // Snapshots are ~100 KB each, so only refresh while the tile is on screen and not playing live
@@ -223,11 +230,55 @@ function YouTubeTile({ stream, active }: { stream: LiveStream; active: boolean }
   );
 }
 
+// Twitch and other framed players. They can't be paused from outside, so the frame is only
+// mounted while the tile is on screen and the page is active; the thumbnail covers it until it loads
+function EmbedTile({ stream, active }: { stream: LiveStream; active: boolean }) {
+  const [ref, onScreen] = useOnScreen<HTMLDivElement>();
+  const [loaded, setLoaded] = useState(false);
+  const mounted = active && onScreen;
+  const thumb = snapshotUrl(stream);
+
+  useEffect(() => {
+    if (!mounted) setLoaded(false);
+  }, [mounted]);
+
+  return (
+    <div ref={ref} className="absolute inset-0">
+      {mounted && (
+        <iframe
+          className="absolute inset-0 h-full w-full"
+          src={embedPlayerUrl(stream)}
+          title={stream.name}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={() => setLoaded(true)}
+        />
+      )}
+      {thumb && (
+        <img
+          src={thumb}
+          alt=""
+          loading="lazy"
+          className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+            loaded ? 'opacity-0' : ''
+          }`}
+        />
+      )}
+      {mounted && !loaded && !thumb && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[#7d8590]">
+          <Loader2 className="h-5 w-5 animate-spin" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // After a stream error, try the live video again after this long (snapshots show meanwhile)
 const LIVE_RETRY_MS = 30_000;
 
 // Live HLS video over a refreshing photo; in low data mode (or with no HLS) it's just the photo,
-// which is also how YouTube streams render in low data mode
+// which is also how YouTube and Twitch streams render in low data mode
 function HlsTile({
   stream,
   lang,
@@ -252,9 +303,12 @@ function HlsTile({
   const photoUrl = snapshotUrl(stream);
 
   // The video is unmounted while paused, which stops the download and rejoins the live edge on resume
+  // Safari/iOS play .m3u8 natively; other browsers need hls.js, which only works where the host
+  // allows CORS (kaani.io doesn't, so those tiles fall back to refreshing snapshots)
+  const canPlayLive = NATIVE_HLS || Boolean(stream.hls_cors);
   const live =
     !lowData &&
-    NATIVE_HLS &&
+    canPlayLive &&
     Boolean(stream.hls_url) &&
     onScreen &&
     active &&
@@ -269,12 +323,8 @@ function HlsTile({
     }
     const video = videoRef.current;
     if (!video) return;
-    video.play().catch((err: unknown) => {
-      if (err instanceof DOMException && err.name === 'NotAllowedError') setNeedsTap(true);
-    });
-    // 'playing' can fire before the first frame is on screen (iOS shows black for a few
-    // seconds), so keep the photo up until a frame has been presented / time has moved
     let cancelled = false;
+    let hls: HlsPlayer | undefined;
     const reveal = () => {
       if (!cancelled) setPlaying(true);
     };
@@ -282,16 +332,53 @@ function HlsTile({
     const onTime = () => {
       if (video.currentTime > 0) reveal();
     };
-    // Older Safari/Firefox lack requestVideoFrameCallback
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      frameHandle = video.requestVideoFrameCallback(reveal);
+    // 'playing' can fire before the first frame is on screen (iOS shows black for a few
+    // seconds), so keep the photo up until a frame has been presented / time has moved
+    const watchFrame = () => {
+      // Older Safari/Firefox lack requestVideoFrameCallback
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        frameHandle = video.requestVideoFrameCallback(reveal);
+      } else {
+        video.addEventListener('timeupdate', onTime);
+      }
+    };
+    const start = () => {
+      video.play().catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'NotAllowedError') setNeedsTap(true);
+      });
+    };
+    if (NATIVE_HLS) {
+      start();
+      watchFrame();
     } else {
-      video.addEventListener('timeupdate', onTime);
+      // hls.js is ~150 KB, so it's only pulled in on the browsers that actually need it
+      import('hls.js')
+        .then(({ default: Hls }) => {
+          if (cancelled) return;
+          if (!Hls.isSupported()) {
+            setVideoFailed(true);
+            return;
+          }
+          hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (!cancelled) start();
+          });
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (data.fatal && !cancelled) setVideoFailed(true);
+          });
+          hls.loadSource(stream.hls_url!);
+          hls.attachMedia(video);
+          watchFrame();
+        })
+        .catch(() => {
+          if (!cancelled) setVideoFailed(true);
+        });
     }
     return () => {
       cancelled = true;
       if (frameHandle !== undefined) video.cancelVideoFrameCallback(frameHandle);
       video.removeEventListener('timeupdate', onTime);
+      hls?.destroy();
     };
   }, [live]);
 
@@ -316,7 +403,7 @@ function HlsTile({
     <div ref={ref} className="absolute inset-0">
       {photoUrl && onScreen && (
         <img
-          src={`${photoUrl}?t=${Math.floor(tick / 1000)}`}
+          src={`${photoUrl}${photoUrl.includes('?') ? '&' : '?'}t=${Math.floor(tick / 1000)}`}
           alt=""
           className={`h-full w-full object-cover ${snapFailed ? 'hidden' : ''}`}
           onLoad={() => setSnapFailed(false)}
@@ -335,7 +422,7 @@ function HlsTile({
           className={`absolute inset-0 h-full w-full bg-black object-contain ${
             playing ? '' : 'opacity-0'
           }`}
-          src={stream.hls_url}
+          src={NATIVE_HLS ? stream.hls_url : undefined}
           autoPlay
           muted
           playsInline
@@ -626,10 +713,12 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
                 <div className={wall ? 'absolute inset-0 bg-black' : 'relative aspect-video bg-black'}>
                   {tileLowData && !supportsLowData(stream) ? (
                     <LowDataUnsupported lang={lang} />
-                  ) : tileLowData && stream.kind === 'youtube' ? (
+                  ) : tileLowData && stream.kind !== 'hls' && stream.kind !== 'link' ? (
                     <HlsTile stream={stream} lang={lang} active={tileActive} lowData />
                   ) : stream.kind === 'youtube' ? (
                     <YouTubeTile stream={stream} active={tileActive} />
+                  ) : stream.kind === 'twitch' || stream.kind === 'embed' ? (
+                    <EmbedTile stream={stream} active={tileActive} />
                   ) : stream.kind === 'hls' ? (
                     <HlsTile
                       stream={stream}

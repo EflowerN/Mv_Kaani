@@ -98,7 +98,8 @@ export default defineConfig({
             // Live camera snapshots are cache-busted every refresh; caching them would only fill quota
             urlPattern: ({ url }) =>
               url.origin === 'https://kaani.io' ||
-              (url.origin === 'https://i.ytimg.com' && url.pathname.endsWith('_live.jpg')),
+              (url.origin === 'https://i.ytimg.com' && url.pathname.endsWith('_live.jpg')) ||
+              (url.origin === 'https://static-cdn.jtvnw.net' && url.pathname.startsWith('/previews-ttv/')),
             handler: 'NetworkOnly',
           },
           {

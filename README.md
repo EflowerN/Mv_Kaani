@@ -26,10 +26,13 @@ The cameras on the Weather tab come from [`src/data/streams.json`](src/data/stre
   "label_dv": "…",              // optional, label shown in Dhivehi mode
   "atoll": "Gn",                // optional, atoll code; shown as "Gn. Fuvahmulah"
   "atoll_dv": "ޏ",              // optional, Dhivehi atoll code for Dhivehi mode
-  "kind": "youtube",            // "youtube" | "hls" | "link"
+  "kind": "youtube",            // "youtube" | "hls" | "twitch" | "embed" | "link"
   "youtube_id": "dJ3lcom_xk8",  // kind=youtube: the video ID from the live URL
-  "hls_url": "https://…/index.m3u8",   // kind=hls: live playlist (played only where the browser supports HLS natively)
-  "low_data": true,             // show a photo every 5s in low data mode (snapshot_url, or YouTube's live thumbnail)
+  "hls_url": "https://…/index.m3u8",   // kind=hls: live playlist (native HLS browsers, or any browser via hls.js if hls_cors)
+  "hls_cors": true,             // kind=hls: host sends CORS headers, so the video also plays in Firefox/desktop Chrome
+  "twitch_channel": "name",     // kind=twitch: channel from twitch.tv/<name>
+  "embed_url": "https://rtsp.me/embed/…/", // kind=embed: a player page that allows being shown in a frame
+  "low_data": true,             // show a photo every 5s in low data mode (snapshot_url, or YouTube's / Twitch's live thumbnail)
   "snapshot_url": "https://…/x.jpg",   // kind=hls: still image, refreshed every 10s where live HLS can't play
   "source": { "name": "Credit shown on the tile", "name_dv": "…", "url": "https://optional-link" } // name required; name_dv and url optional
 }
