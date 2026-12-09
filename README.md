@@ -13,6 +13,28 @@ npm run dev
 
 Open `http://localhost:5173`. Both `npm run dev` and `npm run preview` automatically proxy `/api/*` to `https://toxiq.xyz/app/holhi-roalhi/api/*`.
 
+## Live camera streams
+
+The cameras on the Weather tab come from [`src/data/streams.json`](src/data/streams.json). To add a camera, add an entry and push to `main`. Cameras for the island picked in the Weather tab are listed first: an exact `name` match comes first, then the same `atoll`.
+
+```jsonc
+{
+  "id": "unique-slug",          // required, unique
+  "name": "Fuvahmulah",         // required, English island name
+  "name_dv": "ފުވައްމުލައް",       // optional, shown in Dhivehi mode
+  "label": "Genmiskih Magu",    // optional, e.g. the road or harbour
+  "atoll": "Gn",                // optional, atoll code; shown as "Gn. Fuvahmulah"
+  "atoll_dv": "ޏ",              // optional, Dhivehi atoll code for Dhivehi mode
+  "kind": "youtube",            // "youtube" | "hls" | "link"
+  "youtube_id": "dJ3lcom_xk8",  // kind=youtube: the video ID from the live URL
+  "hls_url": "https://…/index.m3u8",   // kind=hls: live playlist (played only where the browser supports HLS natively)
+  "snapshot_url": "https://…/x.jpg",   // kind=hls: still image, refreshed every 10s where live HLS can't play
+  "source": { "name": "Credit shown on the tile", "url": "https://optional-link" } // name required; url optional
+}
+```
+
+`source.name` is always shown as the credit. It's only a link when `source.url` is set. Use `"kind": "link"` for a camera that can't be embedded; the tile links to `source.url`, which is then required. Invalid entries are skipped, with a warning in the dev console.
+
 ## Deploying to GitHub Pages
 
 This project is pre-configured for GitHub Pages (both project subpaths like `https://<user>.github.io/<repo>/` and custom domains):

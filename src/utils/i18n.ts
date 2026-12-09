@@ -119,6 +119,10 @@ const EN = {
   updateLater: 'Later',
   offlineReady: 'MV Kaani is ready to work offline',
   alertUntil: 'In effect until',
+  liveCameras: 'Live cameras',
+  liveCamerasCredit: 'Streams from',
+  playLive: 'Watch live',
+  cameraOffline: 'Camera offline',
 } as const;
 
 const DV: Record<keyof typeof EN, string> = {
@@ -240,6 +244,10 @@ const DV: Record<keyof typeof EN, string> = {
   updateLater: 'ފަހުން',
   offlineReady: 'އިންޓަނެޓް ނެތަސް އެމްވީ ކާނީ ބޭނުންކުރެވޭނެ',
   alertUntil: 'ނިމޭނީ',
+  liveCameras: 'ލައިވް ކެމެރާ',
+  liveCamerasCredit: 'ސްޓްރީމްތައް:',
+  playLive: 'ލައިވް ބަލާ',
+  cameraOffline: 'ކެމެރާ އޮފްލައިން',
 };
 
 export type CopyKey = keyof typeof EN;

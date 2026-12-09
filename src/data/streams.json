@@ -1,0 +1,81 @@
+{
+  "streams": [
+    {
+      "id": "fuvahmulah-genmiskih-magu",
+      "name": "Fuvahmulah",
+      "name_dv": "ފުވައްމުލައް",
+      "label": "Genmiskih Magu",
+      "atoll": "Gn",
+      "atoll_dv": "ޏ",
+      "kind": "youtube",
+      "youtube_id": "dJ3lcom_xk8",
+      "source": {
+        "name": "Fuvahmulah City Council",
+        "url": "https://www.youtube.com/live/dJ3lcom_xk8"
+      }
+    },
+    {
+      "id": "kaani-hulhumale",
+      "name": "Hulhumalé",
+      "name_dv": "ހުޅުމާލެ",
+      "label": "Hulhumale Customer Service Center",
+      "label_dv": "ހުޅުމާލެ ކަސްޓަމަރ ސަރވިސް ސެންޓަރ",
+      "atoll": "K",
+      "atoll_dv": "ކ",
+      "kind": "hls",
+      "hls_url": "https://kaani.io/live/c7c283cbe058b_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/c7c283cbe058b.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    },
+    {
+      "id": "kaani-villimale",
+      "name": "Villimalé",
+      "name_dv": "ވިލިމާލެ",
+      "atoll": "K",
+      "atoll_dv": "ކ",
+      "kind": "hls",
+      "hls_url": "https://kaani.io/live/c657509e12ca7_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/c657509e12ca7.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    },
+    {
+      "id": "kaani-eydhafushi",
+      "name": "Eydhafushi",
+      "name_dv": "އޭދަފުށި",
+      "atoll": "B",
+      "atoll_dv": "ބ",
+      "kind": "hls",
+      "label": "Eydhafushi Operation Center",
+      "label_dv": "އޭދަފުޝި އޮޕެރޭޝަން ސެންޓަރ",
+      "hls_url": "https://kaani.io/live/c1749cde3d7cd_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/c1749cde3d7cd.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    },
+    {
+      "id": "kaani-laamu",
+      "name": "Gan",
+      "name_dv": "ގަން",
+      "atoll": "L",
+      "atoll_dv": "ލ",
+      "label": "Dhiraagu Ari Operations Centre",
+      "label_dv": "ދިރާގު އަރި އޮޕެރޭޝަންސް ސެންޓަރ",
+      "kind": "hls",
+      "hls_url": "https://kaani.io/live/c3332a0422285_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/c3332a0422285.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    },
+    {
+      "id": "kaani-dhangethi",
+      "name": "Dhangethi",
+      "name_dv": "ދަނގެތި",
+      "atoll": "ADh",
+      "atoll_dv": "އދ",
+      "label": "Dhiraagu Ari Operations Centre",
+      "label_dv": "ދިރާގު އަރި އޮޕެރޭޝަންސް ސެންޓަރ",
+      "kind": "hls",
+      "hls_url": "https://kaani.io/live/c09580a7e124c_sd/index.m3u8",
+      "snapshot_url": "https://kaani.io/snap/c09580a7e124c.jpg",
+      "source": { "name": "kaani.io by Dhiraagu" }
+    }
+  ]
+}

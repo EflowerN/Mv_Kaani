@@ -84,6 +84,11 @@ export default defineConfig({
             },
           },
           {
+            // Live camera snapshots are cache-busted every refresh; caching them would only fill quota
+            urlPattern: ({ url }) => url.origin === 'https://kaani.io',
+            handler: 'NetworkOnly',
+          },
+          {
             // News thumbnails and tweet media from third-party hosts
             urlPattern: ({ request, sameOrigin }) =>
               !sameOrigin && request.destination === 'image',

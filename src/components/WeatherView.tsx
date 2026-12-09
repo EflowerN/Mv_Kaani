@@ -28,6 +28,7 @@ import {
 } from '../utils/format';
 import { t } from '../utils/i18n';
 import { AlertsBanner } from './AlertsBanner';
+import { LiveStreamsSection } from './LiveStreamsSection';
 import { WindArrow } from './WindArrow';
 
 interface WeatherViewProps {
@@ -505,6 +506,13 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
 
       {/* Island-Scoped Alerts Banner */}
       <AlertsBanner alerts={scopedAlerts} lang={lang} capturedAt={met?.captured_at} />
+
+      {/* Live cameras (src/data/streams.json), this island's first */}
+      <LiveStreamsSection
+        lang={lang}
+        islandName={activeIsland?.label}
+        atollCode={activeIsland?.atollCode}
+      />
 
       {activeIsland && (
         <>
