@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   CloudOff,
   CloudSun,
   Compass,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from './api/client';
 import { AlertsBanner } from './components/AlertsBanner';
+import { fetchSituationRooms, mergeTrackers } from './data/situationrooms';
 import { CycloneTrackMap } from './components/CycloneTrackMap';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HotlinesModal } from './components/HotlinesModal';
@@ -51,6 +54,7 @@ interface CachedSnapshot {
   tweets?: TweetItem[];
   hotlines?: Hotline[];
   sims?: Sim[];
+  situationRooms?: Sim[];
   volunteers?: VolunteerItem[];
   sources?: SourceStatus[];
 }
@@ -109,7 +113,9 @@ export default function App() {
   // Coarse clock driving "today" and the interpolated storm position
   const [now, setNow] = useState(() => Date.now());
   const [hotlinesOpen, setHotlinesOpen] = useState(false);
-  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
+
+  const openLightbox = (images: string[], index: number) => setLightbox({ images, index });
 
   const [health, setHealth] = useState<HealthResponse | null>(initialSnapshot.health ?? null);
   const [kaani, setKaani] = useState<KaaniResponse | null>(initialSnapshot.kaani ?? null);
@@ -118,6 +124,9 @@ export default function App() {
   const [latestTweets, setLatestTweets] = useState<TweetItem[]>(initialSnapshot.tweets ?? []);
   const [hotlines, setHotlines] = useState<Hotline[]>(initialSnapshot.hotlines ?? []);
   const [sims, setSims] = useState<Sim[]>(initialSnapshot.sims ?? []);
+  const [situationRooms, setSituationRooms] = useState<Sim[]>(
+    initialSnapshot.situationRooms ?? [],
+  );
   const [volunteers, setVolunteers] = useState<VolunteerItem[]>(
     initialSnapshot.volunteers ?? [],
   );
@@ -131,6 +140,7 @@ export default function App() {
   const fingerprintsRef = useRef<Record<string, string>>({});
   const snapshotRef = useRef<CachedSnapshot>(initialSnapshot);
   const pendingScrollIdRef = useRef<string | null>(null);
+  const tweetsRailRef = useRef<HTMLDivElement | null>(null);
 
   const switchTab = (next: TabId, scrollToId?: string) => {
     pendingScrollIdRef.current = scrollToId ?? null;
@@ -146,6 +156,16 @@ export default function App() {
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  // Swipe the official-dispatches rail by one card (handles RTL scroll direction)
+  const scrollTweetsRail = (direction: -1 | 1) => {
+    const el = tweetsRailRef.current;
+    if (!el) return;
+    const firstCard = el.firstElementChild as HTMLElement | null;
+    const amount = (firstCard?.offsetWidth ?? el.clientWidth) + 12;
+    const rtl = lang === 'dv';
+    el.scrollBy({ left: direction * (rtl ? -1 : 1) * amount, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -304,6 +324,23 @@ export default function App() {
     return () => clearInterval(interval);
   }, [loadSnapshot]);
 
+  // Hand-curated situation rooms merge into the API's sims. The file is static, so
+  // fetch it once; a failure just leaves the API list as-is.
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchSituationRooms(controller.signal)
+      .then((rooms) => {
+        setSituationRooms(rooms);
+        const next = { ...snapshotRef.current, situationRooms: rooms };
+        snapshotRef.current = next;
+        writeSnapshot(next);
+      })
+      .catch(() => {
+        // optional directory; keep whatever the API returned
+      });
+    return () => controller.abort();
+  }, []);
+
   // Track connectivity and pull fresh data as soon as the connection returns
   useEffect(() => {
     const goOnline = () => {
@@ -353,6 +390,7 @@ export default function App() {
   ];
 
   const isHealthy = health?.status === 'ok';
+  const trackerLinks = mergeTrackers(sims, situationRooms);
 
   return (
     <div dir={lang === 'dv' ? 'rtl' : 'ltr'} className="min-h-screen flex flex-col bg-[#0d0f12] pb-20">
@@ -525,6 +563,65 @@ export default function App() {
                   onViewAll={() => switchTab('services', 'volunteers-section')}
                 />
 
+                {/* Official Dispatches — swipeable horizontal rail, above the map */}
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#f1f3f5]">
+                      {t(lang, 'officialDispatches')}
+                    </h2>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => scrollTweetsRail(-1)}
+                        aria-label={t(lang, 'previous')}
+                        className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => scrollTweetsRail(1)}
+                        aria-label={t(lang, 'next')}
+                        className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewswireSubTab('tweets');
+                          switchTab('news');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
+                      >
+                        {t(lang, 'seeAll')}{' '}
+                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    ref={tweetsRailRef}
+                    className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1"
+                  >
+                    {latestTweets.map((tweet) => {
+                      const hasImages =
+                        tweet.media.some((m) => m.url || m.thumbnail_url) ||
+                        Boolean(tweet.image_url);
+                      return (
+                        <TweetCard
+                          key={tweet.id}
+                          tweet={tweet}
+                          lang={lang}
+                          onOpenImage={openLightbox}
+                          className={`w-[86vw] max-w-[360px] sm:max-w-[400px] shrink-0 snap-start ${
+                            hasImages ? 'h-[440px]' : ''
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+
                 <ErrorBoundary fallbackTitle="Map temporarily unavailable">
                   <CycloneTrackMap
                     kaani={kaani}
@@ -547,60 +644,30 @@ export default function App() {
                   onSelectDay={selectDay}
                 />
 
-                {/* Live Dispatches & News */}
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-                  <section className="xl:col-span-5 space-y-3">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-[#f1f3f5]">
-                        {t(lang, 'officialDispatches')}
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewswireSubTab('tweets');
-                          switchTab('news');
-                        }}
-                        className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
-                      >
-                        {t(lang, 'seeAll')}{' '}
-                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
-                      </button>
-                    </div>
-                    <div className="space-y-2.5">
-                      {latestTweets.map((tweet) => (
-                        <TweetCard
-                          key={tweet.id}
-                          tweet={tweet}
-                          onOpenImage={setLightboxImage}
-                        />
-                      ))}
-                    </div>
-                  </section>
-
-                  <section className="xl:col-span-7 space-y-3">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="text-sm font-semibold text-[#f1f3f5]">
-                        {t(lang, 'maldivianNews')}
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewswireSubTab('news');
-                          switchTab('news');
-                        }}
-                        className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
-                      >
-                        {t(lang, 'seeAll')}{' '}
-                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
-                      </button>
-                    </div>
-                    <div className="space-y-2.5">
-                      {latestNews.map((item) => (
-                        <NewsCard key={item.id} item={item} lang={lang} />
-                      ))}
-                    </div>
-                  </section>
-                </div>
+                {/* Maldivian News — two-column grid */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#f1f3f5]">
+                      {t(lang, 'maldivianNews')}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewswireSubTab('news');
+                        switchTab('news');
+                      }}
+                      className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
+                    >
+                      {t(lang, 'seeAll')}{' '}
+                      <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {latestNews.map((item) => (
+                      <NewsCard key={item.id} item={item} />
+                    ))}
+                  </div>
+                </section>
               </div>
             )}
 
@@ -613,14 +680,14 @@ export default function App() {
                 sources={sources}
                 lang={lang}
                 initialSubTab={newswireSubTab}
-                onOpenImage={setLightboxImage}
+                onOpenImage={openLightbox}
               />
             )}
 
             {tab === 'services' && (
               <ResourcesStatusView
                 hotlines={hotlines}
-                sims={sims}
+                sims={trackerLinks}
                 volunteers={volunteers}
                 sources={sources}
                 lang={lang}
@@ -678,24 +745,74 @@ export default function App() {
       />
 
       {/* Image Lightbox */}
-      {lightboxImage && (
+      {lightbox && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-          onClick={() => setLightboxImage(null)}
+          onClick={() => setLightbox(null)}
         >
           <button
             type="button"
-            onClick={() => setLightboxImage(null)}
+            onClick={() => setLightbox(null)}
             className="absolute top-4 end-4 rounded-full bg-[#13161b] border border-[#2a313e] p-2 text-[#d0d7de] hover:text-white cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
+
+          {lightbox.images.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightbox((cur) =>
+                    cur
+                      ? {
+                          ...cur,
+                          index: (cur.index - 1 + cur.images.length) % cur.images.length,
+                        }
+                      : cur,
+                  );
+                }}
+                aria-label={t(lang, 'previous')}
+                className="absolute start-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80 transition cursor-pointer"
+              >
+                <ChevronLeft className="h-5 w-5 rtl:rotate-180" />
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightbox((cur) =>
+                    cur ? { ...cur, index: (cur.index + 1) % cur.images.length } : cur,
+                  );
+                }}
+                aria-label={t(lang, 'next')}
+                className="absolute end-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80 transition cursor-pointer"
+              >
+                <ChevronRight className="h-5 w-5 rtl:rotate-180" />
+              </button>
+            </>
+          )}
+
           <img
-            src={lightboxImage}
+            src={lightbox.images[lightbox.index]}
             alt="Full size official advisory"
             className="max-h-[90vh] max-w-[92vw] rounded border border-[#242933] object-contain"
             onClick={(e) => e.stopPropagation()}
           />
+
+          {lightbox.images.length > 1 && (
+            <div className="absolute bottom-4 inset-x-0 flex justify-center gap-1.5">
+              {lightbox.images.map((src, i) => (
+                <span
+                  key={`${src}-${i}`}
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    i === lightbox.index ? 'bg-white' : 'bg-white/40'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

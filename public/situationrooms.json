@@ -22,5 +22,40 @@
     "url": "https://aimme.dev/kaani-preparation-mv/",
     "description": "Bilingual English and Dhivehi storm preparedness sheet with the official alert, each atoll's worst hours, a day-by-day wind outlook, checklists and emergency numbers.",
     "category": "preparedness"
+  },
+  {
+    "id": "vona-storm-msro",
+    "name": "Vona Storm — Maldives",
+    "url": "https://storm.msro.mv/",
+    "description": "Experimental MSRO guidance: ECMWF-ensemble track, chance of gale by atoll and island, waves at the shore, official MMS/NDMA/IMD/JTWC advisories and an hour-by-hour timeline.",
+    "category": "tracker"
+  },
+  {
+    "id": "kaani-ykh-labs",
+    "name": "Kaani — Live Weather Map (YKH Labs)",
+    "url": "https://kaani.labs.yookkoh.com/map",
+    "description": "Live wind, rain, pressure, wave and satellite map with the IMD forecast track and MET alert levels, in Dhivehi and eight other languages.",
+    "category": "tracker"
+  },
+  {
+    "id": "male-wave-buoy",
+    "name": "Malé Wave Buoy — SPOT-30194R",
+    "url": "https://geodata.water-solutions.biz/",
+    "description": "Live wave height, period and direction, wind, sea temperature and pressure from a Sofar Spotter buoy off Malé, with 24-hour to 30-day history and a data download.",
+    "category": "buoy"
+  },
+  {
+    "id": "kaaniwatch-zwm",
+    "name": "KaaniWatch — Storm Impact Reports",
+    "url": "https://kaaniwatch.zerowastemaldives.com/",
+    "description": "Crowdsourced, moderator-reviewed photos of Kaani's impact on the islands — flooding, coastal erosion, fallen trees, and damage to roofs, harbours and seawalls — mapped by island with an open, citable dataset.",
+    "category": "impacts"
+  },
+  {
+    "id": "thoofaan-yoz",
+    "name": "Thoofaan — Maldives Wind Map",
+    "url": "https://yoz.lol/thoofaan",
+    "description": "Searchable wind map with forecast, gusts and street-level peaks, colour-coded from calm to dangerous. Made by yoz.lol.",
+    "category": "wind"
   }
 ]
