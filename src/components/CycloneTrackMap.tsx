@@ -31,6 +31,7 @@ import { ATOLL_WIND_BANDS, atollMaxWinds } from '../utils/atollSeverity';
 import { ErrorBoundary } from './ErrorBoundary';
 import { FallbackTrackSvg } from './FallbackTrackSvg';
 import type { MapLibreCanvasHandle } from './MapLibreMapCanvas';
+import { stationWinds } from '../utils/stationWind';
 import { WindArrow } from './WindArrow';
 
 // Lazy-load MapLibre GL JS only when WebGL2 is actually available.
@@ -161,6 +162,12 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
   // Model winds for the selected moment (or now), from the hourly files built at deploy time
   const [windEnabled, setWindEnabled] = useState(readWindPref);
+  const winds = useMemo(
+    () => windEnabled && selectedTime === null && kaani && !kaani.stale
+      ? stationWinds(kaani.points)
+      : [],
+    [kaani, selectedTime, windEnabled],
+  );
   const [windIndex, setWindIndex] = useState<WindIndex | null>(null);
   const [windGrid, setWindGrid] = useState<WindGrid | null>(null);
   const windKey = windIndex ? frameKeyFor(windIndex, selectedTime ?? now) : null;
@@ -236,6 +243,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   const fallbackSvg = (
     <FallbackTrackSvg
       storm={storm}
+      stationWinds={winds}
       points={kaani?.points ?? []}
       speedUnit={speedUnit}
       now={now}
@@ -266,22 +274,20 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
 
         {/* Map actions */}
         <div className="flex shrink-0 items-center gap-1.5 text-xs">
-          {WIND_LAYER_ENABLED && !useFallbackMap && windIndex && (
-            <button
-              type="button"
-              onClick={toggleWind}
-              aria-pressed={windEnabled}
-              className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition cursor-pointer ${
-                windEnabled
-                  ? 'border-[#3b82f6]/60 bg-[#3b82f6]/15 text-white'
-                  : 'border-[#242933] bg-[#0f1217] text-[#9aa4b2] hover:text-white'
-              }`}
-              title={t(lang, 'windLayer')}
-            >
-              <Wind className="h-3.5 w-3.5" />
-              <span className={lang === 'dv' ? 'font-dv' : ''}>{t(lang, 'windLayer')}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={toggleWind}
+            aria-pressed={windEnabled}
+            className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition cursor-pointer ${
+              windEnabled
+                ? 'border-[#3b82f6]/60 bg-[#3b82f6]/15 text-white'
+                : 'border-[#242933] bg-[#0f1217] text-[#9aa4b2] hover:text-white'
+            }`}
+            title={t(lang, 'stationWind')}
+          >
+            <Wind className="h-3.5 w-3.5" />
+            <span className={lang === 'dv' ? 'font-dv' : ''}>{t(lang, 'stationWind')}</span>
+          </button>
           {!useFallbackMap && (
             <button
               type="button"
@@ -324,7 +330,8 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                   activeDay={activeDay}
                   activeStationName={activeStation?.name ?? null}
                   selectedTime={selectedTime}
-                  wind={windKey ? windGrid : null}
+                  stationWinds={winds}
+                  wind={WIND_LAYER_ENABLED && windKey ? windGrid : null}
                   windEnabled={WIND_LAYER_ENABLED && windEnabled}
                   atollWinds={atollWinds}
                   onSelectDay={onSelectDay}
@@ -364,6 +371,17 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
                 <span className="h-2 w-3.5 border border-[#fdba74]/80 bg-[#f97316]/30" />
                 {t(lang, 'uncertaintyCone')}
               </span>
+              {windEnabled && (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <Wind aria-hidden="true" className="h-3.5 w-3.5 text-cyan-200" />
+                  {selectedTime !== null ? t(lang, 'windCurrentOnly')
+                    : kaani?.stale ? `${t(lang, 'stationWind')} · ${t(lang, 'staleSnapshot')}`
+                    : !winds.length ? t(lang, 'windNoData') : t(lang, 'windFlowLegend')}
+                  {winds.length > 0 && kaani?.captured_at && (
+                    <span dir="ltr" className="num">· {formatMvtTime(kaani.captured_at, { withDate: true })} MVT</span>
+                  )}
+                </span>
+              )}
               {!useFallbackMap && hasAtollWinds && (
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{t(lang, 'atollWind')}:</span>

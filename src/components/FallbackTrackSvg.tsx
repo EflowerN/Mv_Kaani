@@ -1,4 +1,6 @@
 import { useMemo } from 'react';
+import { StationWindGlyph } from './StationWindGlyph';
+import type { StationWind } from '../utils/stationWind';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
 import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
@@ -6,6 +8,7 @@ import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
 interface FallbackTrackSvgProps {
   storm: KaaniStorm | null;
   points: KaaniPoint[];
+  stationWinds: StationWind[];
   speedUnit: SpeedUnit;
   now: number;
   activeDay: number | null;
@@ -82,6 +85,7 @@ function coordsToPath(coords: [number, number][]): string {
 export function FallbackTrackSvg({
   storm,
   points,
+  stationWinds,
   speedUnit,
   now,
   activeDay,
@@ -258,6 +262,15 @@ export function FallbackTrackSvg({
             strokeLinejoin="round"
           />
         )}
+
+        {stationWinds.map((wind) => {
+          const [x, y] = project(wind.latitude, wind.longitude);
+          return (
+            <g key={wind.name} transform={`translate(${x - 26} ${y - 26})`} pointerEvents="none">
+              <StationWindGlyph wind={wind} />
+            </g>
+          );
+        })}
 
         {points.map((pt) => {
           if (pt.latitude === null || pt.longitude === null) return null;

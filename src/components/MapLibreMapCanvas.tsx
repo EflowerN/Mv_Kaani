@@ -7,6 +7,9 @@ import {
   useState,
   forwardRef,
 } from 'react';
+import { createPortal } from 'react-dom';
+import { StationWindGlyph } from './StationWindGlyph';
+import type { StationWind } from '../utils/stationWind';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl';
@@ -54,6 +57,7 @@ export interface MapLibreCanvasHandle {
 interface MapLibreMapCanvasProps {
   storm: KaaniStorm | null;
   points: KaaniPoint[];
+  stationWinds: StationWind[];
   speedUnit: SpeedUnit;
   now: number;
   activeDay: number | null;
@@ -355,11 +359,25 @@ function buildSatelliteStyle(initial: OverlayGeoJson): StyleSpecification {
   };
 }
 
+function StationWindMarker({ map, wind }: { map: maplibregl.Map; wind: StationWind }) {
+  const [element] = useState(() => document.createElement('div'));
+  useEffect(() => {
+    element.style.pointerEvents = 'none';
+    element.setAttribute('aria-hidden', 'true');
+    const marker = new maplibregl.Marker({ element, rotationAlignment: 'map', pitchAlignment: 'map' })
+      .setLngLat([wind.longitude, wind.latitude])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [element, map, wind.latitude, wind.longitude]);
+  return createPortal(<StationWindGlyph wind={wind} />, element);
+}
+
 export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCanvasProps>(
   function MapLibreMapCanvas(
     {
       storm,
       points,
+      stationWinds,
       speedUnit,
       now,
       activeDay,
@@ -944,11 +962,16 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
     }, [mapReady, windEnabled, wind]);
 
     return (
-      <div
-        dir="ltr"
-        ref={containerRef}
-        className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px] touch-none"
-      />
+      <>
+        <div
+          dir="ltr"
+          ref={containerRef}
+          className="w-full h-[360px] sm:h-[430px] lg:flex-1 lg:min-h-[480px] touch-none"
+        />
+        {mapReady && mapRef.current && stationWinds.map((wind) => (
+          <StationWindMarker key={wind.name} map={mapRef.current!} wind={wind} />
+        ))}
+      </>
     );
   },
 );
