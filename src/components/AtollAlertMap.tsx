@@ -16,6 +16,8 @@ interface AtollAlertMapProps {
   onSelectAtoll: (code: string) => void;
   /** Number of active alerts, used when none of them maps to a known atoll */
   totalAlerts: number;
+  /** Where the reader is, in map coordinates */
+  userPoint?: [number, number] | null;
 }
 
 export function AtollAlertMap({
@@ -24,6 +26,7 @@ export function AtollAlertMap({
   selectedAtoll,
   onSelectAtoll,
   totalAlerts,
+  userPoint,
 }: AtollAlertMapProps) {
   const affected = groups.filter((group) => group.level !== null);
   const muted = groups.filter((group) => group.level === null);
@@ -85,6 +88,20 @@ export function AtollAlertMap({
     >
       {muted.map(renderAtoll)}
       {affected.map(renderAtoll)}
+      {userPoint && (
+        <g pointerEvents="none" aria-hidden="true">
+          <circle cx={userPoint[0]} cy={userPoint[1]} r={22} fill="#38bdf8" fillOpacity={0.25} />
+          <circle
+            cx={userPoint[0]}
+            cy={userPoint[1]}
+            r={9}
+            fill="#38bdf8"
+            stroke="#0f1217"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      )}
     </svg>
   );
 }

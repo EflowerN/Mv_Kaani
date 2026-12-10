@@ -1,5 +1,5 @@
 import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, LocateFixed, Wind } from 'lucide-react';
+import { ExternalLink, Loader2, LocateFixed, MapPin, Navigation, Wind } from 'lucide-react';
 import type {
   KaaniPoint,
   KaaniResponse,
@@ -18,6 +18,8 @@ import {
   speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
+import type { LocationStatus, UserLocation } from '../utils/location';
+import { distanceTarget, isMale, malePoint, nearestCity } from '../utils/stations';
 import {
   WIND_COLOR_STOPS,
   WIND_SCALE_MAX_KMH,
@@ -47,10 +49,13 @@ interface CycloneTrackMapProps {
   selectedTime: number | null;
   onSelectDay: (day: number) => void;
   onSelectTime: (time: number) => void;
+  /** The reader's position, once they've shared it: their nearest city becomes the station */
+  userLocation: UserLocation | null;
+  locationStatus: LocationStatus;
+  /** Ask for the reader's position (the browser prompts the first time) */
+  onLocate: () => void;
 }
 
-const MALE_LAT = 4.175;
-const MALE_LON = 73.509;
 const ZOOM_EARTH_URL =
   'https://zoom.earth/places/maldives/male/#overlays=labels:off,lines:off';
 
@@ -145,6 +150,50 @@ function supportsWebGL2(): boolean {
   }
 }
 
+// Uses the reader's position for the station and the distance; Malé until it's pressed
+function LocateButton({
+  lang,
+  status,
+  onLocate,
+}: {
+  lang: LangMode;
+  status: LocationStatus;
+  onLocate: () => void;
+}) {
+  const failed = status === 'denied' || status === 'unavailable';
+  const label = t(
+    lang,
+    status === 'denied' ? 'locationBlocked' : status === 'unavailable' ? 'locationUnavailable' : 'myLocation',
+  );
+  return (
+    <button
+      type="button"
+      onClick={onLocate}
+      disabled={status === 'locating'}
+      aria-pressed={status === 'located'}
+      title={status === 'denied' ? t(lang, 'locationBlockedHint') : label}
+      aria-label={label}
+      className={`inline-flex items-center gap-1 rounded border px-2 py-1 transition cursor-pointer disabled:cursor-wait ${
+        status === 'located'
+          ? 'border-[#38bdf8]/60 bg-[#38bdf8]/10 text-white'
+          : failed
+            ? 'border-[#d9a336]/50 bg-[#1b1810] text-[#f0d28a]'
+            : 'border-[#242933] bg-[#0f1217] text-[#9aa4b2] hover:text-white'
+      }`}
+    >
+      {status === 'locating' ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <Navigation className="h-3.5 w-3.5" />
+      )}
+      {/* A failure stays readable on phones too, since the title tooltip never shows there */}
+      <span className={`${failed ? '' : 'hidden sm:inline'} ${lang === 'dv' ? 'font-dv' : ''}`}>
+        {label}
+      </span>
+    </button>
+  );
+}
+
 export const CycloneTrackMap = memo(function CycloneTrackMap({
   kaani,
   lang,
@@ -154,6 +203,9 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   selectedTime,
   onSelectDay,
   onSelectTime,
+  userLocation,
+  locationStatus,
+  onLocate,
 }: CycloneTrackMapProps) {
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
   const [useFallbackMap, setUseFallbackMap] = useState<boolean>(() => !supportsWebGL2());
@@ -221,14 +273,29 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
   const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
   const activeNote = activeDay !== null ? storm?.day_notes?.[String(activeDay)] : undefined;
 
-  const activeStation: KaaniPoint | null = useMemo(() => {
-    if (!kaani?.points?.length) return null;
-    if (!selectedStation) return kaani.points[0] ?? null;
-    return kaani.points.find((p) => p.name === selectedStation) ?? kaani.points[0] ?? null;
-  }, [kaani, selectedStation]);
+  const nearestStation = useMemo(
+    () => (userLocation && kaani?.points ? nearestCity(kaani.points, userLocation) : null),
+    [userLocation, kaani],
+  );
 
+  // A fresh "my location" replaces whatever city was picked by hand
+  useEffect(() => {
+    if (userLocation) setSelectedStation(null);
+  }, [userLocation]);
+
+  // A city picked on the map or in the list wins; otherwise the reader's nearest, then Malé
+  const activeStation: KaaniPoint | null = useMemo(() => {
+    const points = kaani?.points ?? [];
+    if (!points.length) return null;
+    const fallback = nearestStation ?? malePoint(points) ?? points[0];
+    if (!selectedStation) return fallback;
+    return points.find((p) => p.name === selectedStation) ?? fallback;
+  }, [kaani, selectedStation, nearestStation]);
+
+  const distanceTo = distanceTarget(kaani?.points ?? [], activeStation?.name ?? null);
+  const distanceCity = activeStation && !isMale(activeStation.name) ? activeStation.name : null;
   const distKm = activeTrackPoint
-    ? haversineKm(activeTrackPoint.lat, activeTrackPoint.lon, MALE_LAT, MALE_LON)
+    ? haversineKm(activeTrackPoint.lat, activeTrackPoint.lon, distanceTo.lat, distanceTo.lon)
     : null;
   const distMiles = distKm !== null ? distKm * 0.621371 : null;
   const peakDays = new Set(storm?.peak ?? []);
@@ -282,6 +349,7 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <span className={lang === 'dv' ? 'font-dv' : ''}>{t(lang, 'windLayer')}</span>
             </button>
           )}
+          <LocateButton lang={lang} status={locationStatus} onLocate={onLocate} />
           {!useFallbackMap && (
             <button
               type="button"
@@ -441,7 +509,18 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
             {activeTrackPoint && (
               <div className="grid grid-cols-2 gap-px bg-[#242933] border border-[#242933] rounded-md overflow-hidden">
                 <div className="bg-[#0f1217] p-3">
-                  <div className="text-[11px] text-[#7d8590]">{t(lang, 'distanceToMale')}</div>
+                  <div className="text-[11px] text-[#7d8590]">
+                    {distanceCity ? (
+                      <>
+                        {t(lang, 'distanceTo')}{' '}
+                        <span dir="ltr" className="font-sans">
+                          {distanceCity}
+                        </span>
+                      </>
+                    ) : (
+                      t(lang, 'distanceToMale')
+                    )}
+                  </div>
                   <div className="mt-0.5 text-lg font-semibold text-[#f1f3f5]">
                     <span dir="ltr" className="num">
                       {speedUnit === 'kmph'
@@ -504,8 +583,14 @@ export const CycloneTrackMap = memo(function CycloneTrackMap({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="text-[11px] text-[#7d8590]">{t(lang, 'islandConditions')}</div>
-                  <h3 className="text-sm font-semibold text-[#f1f3f5] font-sans">
+                  <h3 className="inline-flex items-center gap-2 text-sm font-semibold text-[#f1f3f5] font-sans">
                     {activeStation.name}
+                    {activeStation === nearestStation && (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#38bdf8]/10 px-1.5 py-0.5 text-[10px] font-medium text-[#7dd3fc]">
+                        <MapPin className="h-3 w-3" />
+                        <span className={lang === 'dv' ? 'font-dv' : ''}>{t(lang, 'nearYou')}</span>
+                      </span>
+                    )}
                   </h3>
                 </div>
                 <select

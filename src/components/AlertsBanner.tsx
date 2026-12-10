@@ -1,10 +1,11 @@
-import { useCallback, useState } from 'react';
-import { CheckCircle2, MapPin } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { CheckCircle2, ChevronRight, MapPin, Navigation } from 'lucide-react';
 import type { LangMode, MetAlert } from '../types/api';
 import { alertLevelStyle, formatMvtTime } from '../utils/format';
 import { t } from '../utils/i18n';
 import { buildAtollAlertGroups, highestAlertLevel } from '../utils/atollAlerts';
-import { ATOLL_MAP_ATTRIBUTION } from '../utils/atollMap';
+import { ATOLL_MAP_ATTRIBUTION, atollAt, projectToAtollMap } from '../utils/atollMap';
+import type { UserLocation } from '../utils/location';
 import { AtollAlertMap } from './AtollAlertMap';
 import { AtollAlertPopup } from './AtollAlertPopup';
 
@@ -12,11 +13,14 @@ interface AlertsBannerProps {
   alerts: MetAlert[];
   lang: LangMode;
   capturedAt?: string | null;
+  /** The reader's position, once shared: their atoll gets its own line and a pin on the map */
+  userLocation?: UserLocation | null;
 }
 
-export function AlertsBanner({ alerts, lang, capturedAt }: AlertsBannerProps) {
+export function AlertsBanner({ alerts, lang, capturedAt, userLocation }: AlertsBannerProps) {
   const [selectedAtoll, setSelectedAtoll] = useState<string | null>(null);
   const closePopup = useCallback(() => setSelectedAtoll(null), []);
+  const userAtoll = useMemo(() => (userLocation ? atollAt(userLocation) : null), [userLocation]);
 
   const activeAlerts = alerts.filter((a) => a.active);
 
@@ -45,6 +49,8 @@ export function AlertsBanner({ alerts, lang, capturedAt }: AlertsBannerProps) {
   const selectedGroup = selectedAtoll
     ? groups.find((group) => group.code === selectedAtoll) ?? null
     : null;
+  const userGroup = userAtoll ? groups.find((group) => group.code === userAtoll.code) ?? null : null;
+  const userStyle = userGroup?.level ? alertLevelStyle(userGroup.level) : null;
 
   return (
     <>
@@ -64,12 +70,44 @@ export function AlertsBanner({ alerts, lang, capturedAt }: AlertsBannerProps) {
             </span>
           )}
         </div>
+        {userGroup && (
+          <button
+            type="button"
+            onClick={() => setSelectedAtoll(userGroup.code)}
+            aria-haspopup="dialog"
+            className="flex w-full items-center justify-between gap-2 rounded bg-[#13161b] px-2.5 py-1.5 text-xs hover:bg-[#181c23] transition cursor-pointer"
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-[#c9d1d9]">
+              <Navigation className="h-3.5 w-3.5 shrink-0 text-[#38bdf8]" />
+              <span>{t(lang, 'yourAtoll')}</span>
+              <span className="truncate font-sans font-semibold text-[#f1f3f5]">{userGroup.name}</span>
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1.5">
+              {userStyle ? (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-semibold font-sans ${userStyle.badge}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${userStyle.dot}`} />
+                  {userStyle.label}
+                </span>
+              ) : (
+                <span className="text-[11px] text-[#7d8590]">{t(lang, 'notAffected')}</span>
+              )}
+              <ChevronRight className="h-3.5 w-3.5 text-[#7d8590] rtl:rotate-180" />
+            </span>
+          </button>
+        )}
         <AtollAlertMap
           groups={groups}
           lang={lang}
           selectedAtoll={selectedAtoll}
           onSelectAtoll={setSelectedAtoll}
           totalAlerts={activeAlerts.length}
+          userPoint={
+            userAtoll && userLocation
+              ? projectToAtollMap(userLocation.lat, userLocation.lon)
+              : null
+          }
         />
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9px]">
           <span className="text-[#7d8590]">{t(lang, 'tapAtollHint')}</span>

@@ -13,6 +13,7 @@ import type { GeoJSONSourceSpecification, StyleSpecification } from 'maplibre-gl
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
+import { distanceTarget } from '../utils/stations';
 import {
   estimateNowPosition,
   mvtDayProgress,
@@ -31,8 +32,6 @@ import { WindParticles } from '../utils/windParticles';
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
 maplibregl.setWorkerCount(1);
 
-const MALE_LAT = 4.175;
-const MALE_LON = 73.509;
 
 type GeoJsonData = GeoJSONSourceSpecification['data'];
 
@@ -420,6 +419,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
     const overlays = useMemo<OverlayGeoJson>(() => {
       const peakDays = new Set(storm?.peak ?? []);
       const coneRing = buildConeRing(track);
+      const sightlineTo = distanceTarget(points, activeStationName);
 
       return {
         cone: {
@@ -473,7 +473,7 @@ export const MapLibreMapCanvas = forwardRef<MapLibreCanvasHandle, MapLibreMapCan
                     type: 'LineString',
                     coordinates: [
                       [activeTrackPoint.lon, activeTrackPoint.lat],
-                      [MALE_LON, MALE_LAT],
+                      [sightlineTo.lon, sightlineTo.lat],
                     ],
                   },
                 },

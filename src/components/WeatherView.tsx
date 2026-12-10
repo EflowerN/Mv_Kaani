@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { api } from '../api/client';
 import type {
   KaaniPoint,
@@ -21,6 +21,7 @@ import {
   speedUnitLabel,
 } from '../utils/format';
 import { t } from '../utils/i18n';
+import { nearestPlace, type UserLocation } from '../utils/location';
 import { LiveStreamsSection } from './LiveStreamsSection';
 import { WindArrow } from './WindArrow';
 
@@ -29,7 +30,13 @@ interface WeatherViewProps {
   met: MetResponse | null;
   lang: LangMode;
   speedUnit: SpeedUnit;
+  /** The reader's position, once shared: their nearest island is selected */
+  userLocation: UserLocation | null;
 }
+
+// Further than this from every listed island, and the reader is likely outside the Maldives
+const NEAREST_ISLAND_MAX_KM = 150;
+const DEFAULT_ISLAND_ID = 'K.Male';
 
 interface UnifiedIsland {
   id: string;
@@ -65,9 +72,10 @@ const ISLAND_RAINFALL_IDS: Record<string, string[]> = {
   'M.Muli': ['m-muli'],
 };
 
-export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
+export function WeatherView({ kaani, met, lang, speedUnit, userLocation }: WeatherViewProps) {
   const [forecastList, setForecastList] = useState<MetForecastResponse[]>([]);
-  const [selectedIslandId, setSelectedIslandId] = useState<string>('K.Male');
+  // An island picked by hand; until then the reader's nearest, or Malé
+  const [selectedIslandId, setSelectedIslandId] = useState<string | null>(null);
   const islandScrollerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -134,8 +142,37 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
     return list;
   }, [kaani?.points, forecastList, met?.primary, met?.areas]);
 
+  const nearestIsland = useMemo(
+    () =>
+      userLocation
+        ? nearestPlace(unifiedIslands, (i) => i, userLocation, NEAREST_ISLAND_MAX_KM)
+        : null,
+    [unifiedIslands, userLocation],
+  );
+
+  // A fresh "my location" replaces whatever island was picked by hand
+  useEffect(() => {
+    if (userLocation) setSelectedIslandId(null);
+  }, [userLocation]);
+
   const activeIsland =
-    unifiedIslands.find((i) => i.id === selectedIslandId) ?? unifiedIslands[0] ?? null;
+    unifiedIslands.find((i) => i.id === selectedIslandId) ??
+    nearestIsland ??
+    unifiedIslands.find((i) => i.id === DEFAULT_ISLAND_ID) ??
+    unifiedIslands[0] ??
+    null;
+
+  // Bring the reader's island into view in the chip strip (only the strip scrolls, not the page)
+  const activeIslandId = activeIsland?.id;
+  useEffect(() => {
+    if (!nearestIsland || activeIslandId !== nearestIsland.id) return;
+    const strip = islandScrollerRef.current;
+    const chip = strip?.querySelector<HTMLElement>(`[data-island="${CSS.escape(nearestIsland.id)}"]`);
+    if (!strip || !chip) return;
+    const s = strip.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    strip.scrollBy({ left: c.left - s.left - (s.width - c.width) / 2, behavior: 'smooth' });
+  }, [nearestIsland, activeIslandId]);
 
   // Resolve island-scoped Open-Meteo point (exact or nearest)
   const scopedKaani = useMemo<{ point: KaaniPoint | null; isNearest: boolean }>(() => {
@@ -191,10 +228,17 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
 
   return (
     <div className="space-y-5">
+      {/* Live cameras (src/data/streams.json), this island's first */}
+      <LiveStreamsSection
+        lang={lang}
+        islandName={activeIsland?.label}
+        atollCode={activeIsland?.atollCode}
+      />
+
       {/* =========================================================
-          TOP STICKY SCROLLING ISLAND NAVBAR (scopes entire page!)
+          STICKY SCROLLING ISLAND NAVBAR (scopes the island details below and orders the cameras above)
          ========================================================= */}
-      <div className="sticky top-13 z-20 -mt-4 sm:-mt-6 -mx-4 sm:-mx-6 bg-[#0d0f12]/95 backdrop-blur-sm border-b border-[#242933]">
+      <div className="sticky top-13 z-20 -mx-4 sm:-mx-6 bg-[#0d0f12]/95 backdrop-blur-sm border-y border-[#242933]">
         <div className="mx-auto max-w-6xl flex items-center gap-1 px-1.5 sm:px-3">
           <button
             type="button"
@@ -219,6 +263,7 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
               return (
                 <button
                   key={isl.id}
+                  data-island={isl.id}
                   role="tab"
                   aria-selected={isActive}
                   type="button"
@@ -229,6 +274,12 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
                       : 'bg-[#13161b] border-[#242933] text-[#8b949e] hover:text-[#e6e9ee] hover:border-[#343c4a]'
                   }`}
                 >
+                  {isl === nearestIsland && (
+                    <MapPin
+                      className="h-3 w-3 shrink-0 self-center text-[#7dd3fc]"
+                      aria-label={t(lang, 'nearYou')}
+                    />
+                  )}
                   <span className={isDv && isl.labelDv ? 'font-dv text-[13px]' : 'font-sans'}>
                     {displayLabel}
                   </span>
@@ -255,13 +306,6 @@ export function WeatherView({ kaani, met, lang, speedUnit }: WeatherViewProps) {
           </button>
         </div>
       </div>
-
-      {/* Live cameras (src/data/streams.json), this island's first */}
-      <LiveStreamsSection
-        lang={lang}
-        islandName={activeIsland?.label}
-        atollCode={activeIsland?.atollCode}
-      />
 
       {activeIsland && (
         <>

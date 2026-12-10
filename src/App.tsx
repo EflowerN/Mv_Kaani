@@ -18,7 +18,7 @@ import { fetchSituationRooms, mergeTrackers } from './data/situationrooms';
 import { CycloneTrackMap } from './components/CycloneTrackMap';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HotlinesModal } from './components/HotlinesModal';
-import { NewsCard, NewswireView, TweetCard } from './components/NewswireView';
+import { NewswireView, TweetCard } from './components/NewswireView';
 import { PwaUpdater } from './components/PwaUpdater';
 import { ResourcesStatusView } from './components/ResourcesStatusView';
 import { SeverityTimeline } from './components/SeverityTimeline';
@@ -30,7 +30,6 @@ import type {
   KaaniResponse,
   LangMode,
   MetResponse,
-  NewsItem,
   Sim,
   SourceStatus,
   SpeedUnit,
@@ -40,8 +39,48 @@ import type {
 import { formatMvtTime, formatRelativeTime } from './utils/format';
 import { defaultStormDay, mvtDayProgress, trackFixTimeMs } from './utils/stormClock';
 import { t } from './utils/i18n';
+import { useUserLocation } from './utils/location';
 
-type TabId = 'overview' | 'weather' | 'news' | 'services';
+// Every section is on one scrolling page, in this order; the bottom nav jumps between them
+type SectionId = 'overview' | 'weather' | 'services' | 'news';
+const SECTIONS: SectionId[] = ['overview', 'weather', 'services', 'news'];
+
+// Hashes from when each section was its own page still land on the matching section
+const HASH_ALIASES: Record<string, SectionId> = {
+  islands: 'weather',
+  newswire: 'news',
+  resources: 'services',
+  hotlines: 'services',
+};
+
+// Element id the URL hash points at (a section, or anything inside one like #volunteers-section)
+function hashTarget(): string | null {
+  let raw = window.location.hash.slice(1);
+  try {
+    raw = decodeURIComponent(raw);
+  } catch {
+    // malformed escape; use it as-is
+  }
+  if (!raw) return null;
+  return HASH_ALIASES[raw] ?? raw;
+}
+
+function sectionOf(id: string | null): SectionId {
+  if (!id) return 'overview';
+  if (SECTIONS.includes(id as SectionId)) return id as SectionId;
+  const section = document.getElementById(id)?.closest('[data-section]');
+  return (section?.getAttribute('data-section') as SectionId | null) ?? 'overview';
+}
+
+function sectionUrl(id: SectionId): string {
+  const { pathname, search } = window.location;
+  return id === 'overview' ? `${pathname}${search}` : `${pathname}${search}#${id}`;
+}
+
+function scrollToElement(id: string, behavior: ScrollBehavior) {
+  if (id === 'overview') window.scrollTo({ top: 0, behavior });
+  else document.getElementById(id)?.scrollIntoView({ behavior, block: 'start' });
+}
 
 // Last good API snapshot, so the app paints instantly and still works with no connection
 const SNAPSHOT_KEY = 'mv-kaani-snapshot-v1';
@@ -50,7 +89,6 @@ interface CachedSnapshot {
   health?: HealthResponse;
   kaani?: KaaniResponse;
   met?: MetResponse;
-  news?: NewsItem[];
   tweets?: TweetItem[];
   hotlines?: Hotline[];
   sims?: Sim[];
@@ -78,19 +116,24 @@ function writeSnapshot(snapshot: CachedSnapshot) {
 
 const initialSnapshot = readSnapshot();
 
-const VALID_TABS: TabId[] = ['overview', 'weather', 'news', 'services'];
-
-function getInitialTab(): TabId {
-  const raw = window.location.hash.replace('#', '');
-  if (raw === 'islands' || raw === 'weather') return 'weather';
-  if (raw === 'newswire' || raw === 'news') return 'news';
-  if (raw === 'resources' || raw === 'hotlines' || raw === 'services') return 'services';
-  return VALID_TABS.includes(raw as TabId) ? (raw as TabId) : 'overview';
+function SectionHeading({ icon, label }: { icon: React.ReactNode; label: string }) {
+  return (
+    <div className="flex items-center gap-2 border-t border-[#242933] pt-6 text-[#f1f3f5]">
+      {icon}
+      <h2 className="font-display text-base font-semibold">{label}</h2>
+    </div>
+  );
 }
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>(getInitialTab);
-  const [newswireSubTab, setNewswireSubTab] = useState<'news' | 'tweets'>('news');
+  const [activeSection, setActiveSection] = useState<SectionId>(() => {
+    const target = hashTarget();
+    return target && SECTIONS.includes(target as SectionId) ? (target as SectionId) : 'overview';
+  });
+  // A new object each time, so asking for the same sub-tab again still switches back to it
+  const [newswireRequest, setNewswireRequest] = useState<{ subTab: 'news' | 'tweets' } | null>(
+    null,
+  );
   const [lang, setLang] = useState<LangMode>(() => {
     try {
       const saved = localStorage.getItem('mv-kaani-lang');
@@ -121,7 +164,6 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(initialSnapshot.health ?? null);
   const [kaani, setKaani] = useState<KaaniResponse | null>(initialSnapshot.kaani ?? null);
   const [met, setMet] = useState<MetResponse | null>(initialSnapshot.met ?? null);
-  const [latestNews, setLatestNews] = useState<NewsItem[]>(initialSnapshot.news ?? []);
   const [latestTweets, setLatestTweets] = useState<TweetItem[]>(initialSnapshot.tweets ?? []);
   const [hotlines, setHotlines] = useState<Hotline[]>(initialSnapshot.hotlines ?? []);
   const [sims, setSims] = useState<Sim[]>(initialSnapshot.sims ?? []);
@@ -133,6 +175,12 @@ export default function App() {
   );
   const [sources, setSources] = useState<SourceStatus[]>(initialSnapshot.sources ?? []);
   const [online, setOnline] = useState(() => navigator.onLine);
+  // Only asked for from the track map's location button; Malé is the reference until then
+  const {
+    location: userLocation,
+    status: locationStatus,
+    locate: requestLocation,
+  } = useUserLocation();
 
   const [initialLoading, setInitialLoading] = useState(!initialSnapshot.kaani);
   const [refreshing, setRefreshing] = useState(false);
@@ -140,25 +188,16 @@ export default function App() {
 
   const fingerprintsRef = useRef<Record<string, string>>({});
   const snapshotRef = useRef<CachedSnapshot>(initialSnapshot);
-  const pendingScrollIdRef = useRef<string | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const tweetsRailRef = useRef<HTMLDivElement | null>(null);
   const lightboxRef = useRef<HTMLDivElement | null>(null);
   const lightboxReturnFocusRef = useRef<HTMLElement | null>(null);
 
-  const switchTab = (next: TabId, scrollToId?: string) => {
-    pendingScrollIdRef.current = scrollToId ?? null;
-    if (next !== tab) {
-      setTab(next);
-      window.history.pushState({ tab: next, scrollToId: scrollToId ?? null }, '', `#${next}`);
-      if (!scrollToId) {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
-    } else if (scrollToId) {
-      document.getElementById(scrollToId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      pendingScrollIdRef.current = null;
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+  // Scroll to a section (or an element inside it) and point the URL at that section
+  const goTo = (section: SectionId, scrollToId?: string) => {
+    setActiveSection(section);
+    window.history.replaceState(window.history.state, '', sectionUrl(section));
+    scrollToElement(scrollToId ?? section, 'smooth');
   };
 
   // Swipe the official-dispatches rail by one card (handles RTL scroll direction)
@@ -171,15 +210,64 @@ export default function App() {
     el.scrollBy({ left: direction * (rtl ? -1 : 1) * amount, behavior: 'smooth' });
   };
 
+  // A linked section (#weather, #news, …) is only on the page once data has rendered. Land on it
+  // then, and keep it in place while content above it (map, images) finishes sizing, until the
+  // user scrolls on their own
   useEffect(() => {
-    const targetId = pendingScrollIdRef.current;
-    if (!targetId) return;
-    pendingScrollIdRef.current = null;
-    const raf = requestAnimationFrame(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [tab]);
+    if (initialLoading) return;
+    const target = hashTarget();
+    if (!target || target === 'overview') return;
+    const hold = () => scrollToElement(target, 'auto');
+    hold();
+    setActiveSection(sectionOf(target));
+
+    const main = mainRef.current;
+    const observer =
+      main && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(hold) : null;
+    if (main) observer?.observe(main);
+    const userEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const release = () => {
+      observer?.disconnect();
+      clearTimeout(timer);
+      userEvents.forEach((e) => window.removeEventListener(e, release));
+    };
+    userEvents.forEach((e) => window.addEventListener(e, release, { passive: true }));
+    timer = setTimeout(release, 3000);
+    return release;
+  }, [initialLoading]);
+
+  // Highlight the section being read in the bottom nav and keep the URL hash on it. Waits for
+  // scrolling to pause, so a smooth jump doesn't flick through every section on the way
+  useEffect(() => {
+    if (initialLoading) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      const line = Math.max(96, window.innerHeight * 0.35);
+      const atBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      let current: SectionId = 'overview';
+      for (const id of SECTIONS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      if (atBottom) current = SECTIONS[SECTIONS.length - 1];
+      setActiveSection(current);
+      const url = sectionUrl(current);
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== url) {
+        window.history.replaceState(window.history.state, '', url);
+      }
+    };
+    const onScroll = () => {
+      clearTimeout(timer);
+      timer = setTimeout(update, 150);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [initialLoading]);
 
   // Lightbox: keep keyboard focus inside it, close on Escape and restore focus afterwards
   useEffect(() => {
@@ -258,23 +346,15 @@ export default function App() {
     }
   }, [speedUnit]);
 
-  // Support native browser Back / Forward navigation and hash changes
+  // In-page links, a typed hash, and Back / Forward between hashes scroll to that section
   useEffect(() => {
-    const syncFromLocation = () => {
-      const state = window.history.state as { scrollToId?: unknown } | null;
-      const stateScroll = typeof state?.scrollToId === 'string' ? state.scrollToId : null;
-      pendingScrollIdRef.current = stateScroll;
-      setTab(getInitialTab());
-      if (!stateScroll) {
-        window.scrollTo({ top: 0 });
-      }
+    const onHashChange = () => {
+      const target = hashTarget() ?? 'overview';
+      setActiveSection(sectionOf(target));
+      scrollToElement(target, 'smooth');
     };
-    window.addEventListener('popstate', syncFromLocation);
-    window.addEventListener('hashchange', syncFromLocation);
-    return () => {
-      window.removeEventListener('popstate', syncFromLocation);
-      window.removeEventListener('hashchange', syncFromLocation);
-    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const updateIfChanged = useCallback(
@@ -296,7 +376,6 @@ export default function App() {
         api.getHealth(),
         api.getKaani(),
         api.getMet(),
-        api.getNews({ limit: 8 }),
         api.getTweets({ limit: 6 }),
         api.getHotlines(),
         api.getSims(),
@@ -307,8 +386,7 @@ export default function App() {
       let successCount = 0;
       const errors: string[] = [];
 
-      const [rHealth, rKaani, rMet, rNews, rTweets, rHotlines, rSims, rVolunteers, rSources] =
-        results;
+      const [rHealth, rKaani, rMet, rTweets, rHotlines, rSims, rVolunteers, rSources] = results;
 
       if (rHealth.status === 'fulfilled') {
         updateIfChanged('health', rHealth.value, setHealth);
@@ -324,11 +402,6 @@ export default function App() {
         updateIfChanged('met', rMet.value, setMet);
         successCount++;
       } else errors.push(rMet.reason?.message || 'met');
-
-      if (rNews.status === 'fulfilled') {
-        updateIfChanged('news', rNews.value.items, setLatestNews);
-        successCount++;
-      } else errors.push(rNews.reason?.message || 'news');
 
       if (rTweets.status === 'fulfilled') {
         updateIfChanged('tweets', rTweets.value.items, setLatestTweets);
@@ -363,7 +436,6 @@ export default function App() {
         if (rHealth.status === 'fulfilled') next.health = rHealth.value;
         if (rKaani.status === 'fulfilled') next.kaani = rKaani.value;
         if (rMet.status === 'fulfilled') next.met = rMet.value;
-        if (rNews.status === 'fulfilled') next.news = rNews.value.items;
         if (rTweets.status === 'fulfilled') next.tweets = rTweets.value.items;
         if (rHotlines.status === 'fulfilled') next.hotlines = rHotlines.value.hotlines;
         if (rSims.status === 'fulfilled') next.sims = rSims.value.sims;
@@ -438,7 +510,7 @@ export default function App() {
 
   const activeAlertCount = (met?.alerts ?? []).filter((a) => a.active).length;
 
-  const navItems: { id: TabId; label: string; icon: React.ReactNode; dot?: boolean }[] = [
+  const navItems: { id: SectionId; label: string; icon: React.ReactNode; dot?: boolean }[] = [
     { id: 'overview', label: t(lang, 'navOverview'), icon: <Compass className="h-[18px] w-[18px]" /> },
     {
       id: 'weather',
@@ -446,8 +518,8 @@ export default function App() {
       icon: <CloudSun className="h-[18px] w-[18px]" />,
       dot: activeAlertCount > 0,
     },
-    { id: 'news', label: t(lang, 'navNews'), icon: <Newspaper className="h-[18px] w-[18px]" /> },
     { id: 'services', label: t(lang, 'navServices'), icon: <PhoneCall className="h-[18px] w-[18px]" /> },
+    { id: 'news', label: t(lang, 'navNews'), icon: <Newspaper className="h-[18px] w-[18px]" /> },
   ];
 
   const isHealthy = health?.status === 'ok';
@@ -460,7 +532,7 @@ export default function App() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6 h-13 flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => switchTab('overview')}
+            onClick={() => goTo('overview')}
             className="flex items-center gap-2.5 text-start cursor-pointer min-w-0"
           >
             <span
@@ -569,7 +641,10 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6 space-y-5">
+      <main
+        ref={mainRef}
+        className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-6 space-y-5"
+      >
         {!online && (
           <div
             role="status"
@@ -614,108 +689,48 @@ export default function App() {
           </div>
         ) : (
           <>
-            {tab === 'overview' && (
-              <div className="space-y-5">
-                <AlertsBanner alerts={met?.alerts ?? []} lang={lang} capturedAt={met?.captured_at} />
+            <div id="overview" data-section="overview" className="space-y-5 scroll-mt-16">
+              <AlertsBanner
+                alerts={met?.alerts ?? []}
+                lang={lang}
+                capturedAt={met?.captured_at}
+                userLocation={userLocation}
+              />
 
-                <VolunteerBanner
-                  volunteers={volunteers}
-                  lang={lang}
-                  onViewAll={() => switchTab('services', 'volunteers-section')}
-                />
+              <VolunteerBanner
+                volunteers={volunteers}
+                lang={lang}
+                onViewAll={() => goTo('services', 'volunteers-section')}
+              />
 
-                {/* Official Dispatches — swipeable horizontal rail, above the map */}
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-[#f1f3f5]">
-                      {t(lang, 'officialDispatches')}
-                    </h2>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => scrollTweetsRail(-1)}
-                        aria-label={t(lang, 'previous')}
-                        className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
-                      >
-                        <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => scrollTweetsRail(1)}
-                        aria-label={t(lang, 'next')}
-                        className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
-                      >
-                        <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewswireSubTab('tweets');
-                          switchTab('news');
-                        }}
-                        className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
-                      >
-                        {t(lang, 'seeAll')}{' '}
-                        <ArrowRight className="h-3 w-3 rtl:rotate-180" />
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    ref={tweetsRailRef}
-                    className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1"
-                  >
-                    {latestTweets.map((tweet) => {
-                      const hasImages =
-                        tweet.media.some((m) => m.url || m.thumbnail_url) ||
-                        Boolean(tweet.image_url);
-                      return (
-                        <TweetCard
-                          key={tweet.id}
-                          tweet={tweet}
-                          lang={lang}
-                          onOpenImage={openLightbox}
-                          className={`w-[86vw] max-w-[360px] sm:max-w-[400px] shrink-0 snap-start ${
-                            hasImages ? 'h-[440px]' : ''
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <ErrorBoundary fallbackTitle="Map temporarily unavailable">
-                  <CycloneTrackMap
-                    kaani={kaani}
-                    lang={lang}
-                    speedUnit={speedUnit}
-                    now={now}
-                    selectedDay={activeDay}
-                    selectedTime={selectedTime}
-                    onSelectDay={selectDay}
-                    onSelectTime={selectTime}
-                  />
-                </ErrorBoundary>
-
-                <SeverityTimeline
-                  storm={kaani?.storm ?? null}
-                  lang={lang}
-                  speedUnit={speedUnit}
-                  selectedDay={activeDay}
-                  todayDay={todayDay}
-                  onSelectDay={selectDay}
-                />
-
-                {/* Maldivian News — two-column grid */}
-                <section className="space-y-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-[#f1f3f5]">
-                      {t(lang, 'maldivianNews')}
-                    </h2>
+              {/* Official Dispatches — swipeable horizontal rail, above the map */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-[#f1f3f5]">
+                    {t(lang, 'officialDispatches')}
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => scrollTweetsRail(-1)}
+                      aria-label={t(lang, 'previous')}
+                      className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5 rtl:rotate-180" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollTweetsRail(1)}
+                      aria-label={t(lang, 'next')}
+                      className="rounded border border-[#242933] bg-[#13161b] p-1.5 text-[#8b949e] hover:text-white transition cursor-pointer"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setNewswireSubTab('news');
-                        switchTab('news');
+                        setNewswireRequest({ subTab: 'tweets' });
+                        goTo('news');
                       }}
                       className="inline-flex items-center gap-1 text-xs text-[#89b4d9] hover:text-white cursor-pointer"
                     >
@@ -723,37 +738,107 @@ export default function App() {
                       <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    {latestNews.map((item) => (
-                      <NewsCard key={item.id} item={item} />
-                    ))}
-                  </div>
-                </section>
-              </div>
-            )}
+                </div>
+                <div
+                  ref={tweetsRailRef}
+                  className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1"
+                >
+                  {latestTweets.map((tweet) => {
+                    const hasImages =
+                      tweet.media.some((m) => m.url || m.thumbnail_url) ||
+                      Boolean(tweet.image_url);
+                    return (
+                      <TweetCard
+                        key={tweet.id}
+                        tweet={tweet}
+                        lang={lang}
+                        onOpenImage={openLightbox}
+                        className={`w-[86vw] max-w-[360px] sm:max-w-[400px] shrink-0 snap-start ${
+                          hasImages ? 'h-[440px]' : ''
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </section>
 
-            {tab === 'weather' && (
-              <WeatherView kaani={kaani} met={met} lang={lang} speedUnit={speedUnit} />
-            )}
+              <ErrorBoundary fallbackTitle="Map temporarily unavailable">
+                <CycloneTrackMap
+                  kaani={kaani}
+                  lang={lang}
+                  speedUnit={speedUnit}
+                  now={now}
+                  selectedDay={activeDay}
+                  selectedTime={selectedTime}
+                  onSelectDay={selectDay}
+                  onSelectTime={selectTime}
+                  userLocation={userLocation}
+                  locationStatus={locationStatus}
+                  onLocate={requestLocation}
+                />
+              </ErrorBoundary>
 
-            {tab === 'news' && (
-              <NewswireView
-                sources={sources}
+              <SeverityTimeline
+                storm={kaani?.storm ?? null}
                 lang={lang}
-                initialSubTab={newswireSubTab}
-                onOpenImage={openLightbox}
+                speedUnit={speedUnit}
+                selectedDay={activeDay}
+                todayDay={todayDay}
+                onSelectDay={selectDay}
               />
-            )}
+            </div>
 
-            {tab === 'services' && (
-              <ResourcesStatusView
-                hotlines={hotlines}
-                sims={trackerLinks}
-                volunteers={volunteers}
-                sources={sources}
-                lang={lang}
+            <section id="weather" data-section="weather" className="space-y-4 scroll-mt-16">
+              <SectionHeading
+                icon={<CloudSun className="h-4 w-4 text-[#8b949e]" />}
+                label={t(lang, 'navWeather')}
               />
-            )}
+              <ErrorBoundary fallbackTitle="Weather temporarily unavailable">
+                <WeatherView
+                  kaani={kaani}
+                  met={met}
+                  lang={lang}
+                  speedUnit={speedUnit}
+                  userLocation={userLocation}
+                />
+              </ErrorBoundary>
+            </section>
+
+            <section id="services" data-section="services" className="space-y-4 scroll-mt-16">
+              <SectionHeading
+                icon={<PhoneCall className="h-4 w-4 text-[#8b949e]" />}
+                label={t(lang, 'navServices')}
+              />
+              <ErrorBoundary fallbackTitle="Services temporarily unavailable">
+                <ResourcesStatusView
+                  hotlines={hotlines}
+                  sims={trackerLinks}
+                  volunteers={volunteers}
+                  sources={sources}
+                  lang={lang}
+                />
+              </ErrorBoundary>
+            </section>
+
+            {/* At least a screen tall, so jumping here always brings its top up to the header */}
+            <section
+              id="news"
+              data-section="news"
+              className="space-y-4 scroll-mt-16 min-h-[calc(100dvh-8rem)]"
+            >
+              <SectionHeading
+                icon={<Newspaper className="h-4 w-4 text-[#8b949e]" />}
+                label={t(lang, 'navNews')}
+              />
+              <ErrorBoundary fallbackTitle="News temporarily unavailable">
+                <NewswireView
+                  sources={sources}
+                  lang={lang}
+                  subTabRequest={newswireRequest}
+                  onOpenImage={openLightbox}
+                />
+              </ErrorBoundary>
+            </section>
           </>
         )}
       </main>
@@ -767,12 +852,13 @@ export default function App() {
       >
         <div className="mx-auto max-w-2xl grid grid-cols-4 h-15">
           {navItems.map((item) => {
-            const active = tab === item.id;
+            const active = activeSection === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => switchTab(item.id)}
+                aria-current={active ? 'location' : undefined}
+                onClick={() => goTo(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 transition cursor-pointer ${
                   active ? 'text-[#f1f3f5]' : 'text-[#7d8590] hover:text-[#c9d1d9]'
                 }`}
