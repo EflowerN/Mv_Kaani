@@ -69,6 +69,7 @@ export function AlertsBanner({ alerts, lang, capturedAt }: AlertsBannerProps) {
           lang={lang}
           selectedAtoll={selectedAtoll}
           onSelectAtoll={setSelectedAtoll}
+          totalAlerts={activeAlerts.length}
         />
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[9px]">
           <span className="text-[#7d8590]">{t(lang, 'tapAtollHint')}</span>

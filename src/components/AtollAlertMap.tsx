@@ -14,6 +14,8 @@ interface AtollAlertMapProps {
   lang: LangMode;
   selectedAtoll: string | null;
   onSelectAtoll: (code: string) => void;
+  /** Number of active alerts, used when none of them maps to a known atoll */
+  totalAlerts: number;
 }
 
 export function AtollAlertMap({
@@ -21,13 +23,16 @@ export function AtollAlertMap({
   lang,
   selectedAtoll,
   onSelectAtoll,
+  totalAlerts,
 }: AtollAlertMapProps) {
   const affected = groups.filter((group) => group.level !== null);
   const muted = groups.filter((group) => group.level === null);
 
   const label =
     affected.length === 0
-      ? t(lang, 'noActiveAlerts')
+      ? totalAlerts > 0
+        ? t(lang, 'activeAlertsUnmapped')
+        : t(lang, 'noActiveAlerts')
       : affected.length === groups.length
         ? `${t(lang, 'affectedAtolls')} · ${t(lang, 'nationwide')}`
         : `${t(lang, 'affectedAtolls')}: ${affected.map((group) => group.name).join(', ')}`;

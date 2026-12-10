@@ -116,6 +116,7 @@ export default function App() {
   const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
   const openLightbox = (images: string[], index: number) => setLightbox({ images, index });
+  const lightboxOpen = lightbox !== null;
 
   const [health, setHealth] = useState<HealthResponse | null>(initialSnapshot.health ?? null);
   const [kaani, setKaani] = useState<KaaniResponse | null>(initialSnapshot.kaani ?? null);
@@ -141,6 +142,8 @@ export default function App() {
   const snapshotRef = useRef<CachedSnapshot>(initialSnapshot);
   const pendingScrollIdRef = useRef<string | null>(null);
   const tweetsRailRef = useRef<HTMLDivElement | null>(null);
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const lightboxReturnFocusRef = useRef<HTMLElement | null>(null);
 
   const switchTab = (next: TabId, scrollToId?: string) => {
     pendingScrollIdRef.current = scrollToId ?? null;
@@ -177,6 +180,64 @@ export default function App() {
     });
     return () => cancelAnimationFrame(raf);
   }, [tab]);
+
+  // Lightbox: keep keyboard focus inside it, close on Escape and restore focus afterwards
+  useEffect(() => {
+    if (!lightboxOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    lightboxReturnFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const focusables = () =>
+      Array.from(
+        lightboxRef.current?.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+
+    focusables()[0]?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setLightbox(null);
+        return;
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const delta = event.key === 'ArrowRight' ? 1 : -1;
+        event.preventDefault();
+        setLightbox((cur) =>
+          cur && cur.images.length > 1
+            ? { ...cur, index: (cur.index + delta + cur.images.length) % cur.images.length }
+            : cur,
+        );
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      const target = lightboxReturnFocusRef.current;
+      if (target?.isConnected) target.focus();
+    };
+  }, [lightboxOpen]);
 
   // Sync document dir="rtl"/"ltr" and lang="dv"/"en"
   useEffect(() => {
@@ -747,13 +808,18 @@ export default function App() {
       {/* Image Lightbox */}
       {lightbox && (
         <div
+          ref={lightboxRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(lang, 'imageViewer')}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
           onClick={() => setLightbox(null)}
         >
           <button
             type="button"
             onClick={() => setLightbox(null)}
-            className="absolute top-4 end-4 rounded-full bg-[#13161b] border border-[#2a313e] p-2 text-[#d0d7de] hover:text-white cursor-pointer"
+            aria-label={t(lang, 'close')}
+            className="absolute top-4 end-4 z-10 rounded-full bg-[#13161b] border border-[#2a313e] p-2 text-[#d0d7de] hover:text-white cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -774,7 +840,7 @@ export default function App() {
                   );
                 }}
                 aria-label={t(lang, 'previous')}
-                className="absolute start-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80 transition cursor-pointer"
+                className="absolute start-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/70 p-2.5 text-white hover:bg-black/90 transition cursor-pointer"
               >
                 <ChevronLeft className="h-5 w-5 rtl:rotate-180" />
               </button>
@@ -787,7 +853,7 @@ export default function App() {
                   );
                 }}
                 aria-label={t(lang, 'next')}
-                className="absolute end-2 top-1/2 -translate-y-1/2 rounded-full bg-black/60 p-2 text-white hover:bg-black/80 transition cursor-pointer"
+                className="absolute end-2 top-1/2 z-10 -translate-y-1/2 rounded-full bg-black/70 p-2.5 text-white hover:bg-black/90 transition cursor-pointer"
               >
                 <ChevronRight className="h-5 w-5 rtl:rotate-180" />
               </button>
@@ -797,12 +863,16 @@ export default function App() {
           <img
             src={lightbox.images[lightbox.index]}
             alt="Full size official advisory"
-            className="max-h-[90vh] max-w-[92vw] rounded border border-[#242933] object-contain"
+            draggable={false}
+            className="relative z-0 max-h-[90vh] max-w-[92vw] select-none rounded border border-[#242933] object-contain"
             onClick={(e) => e.stopPropagation()}
           />
 
           {lightbox.images.length > 1 && (
-            <div className="absolute bottom-4 inset-x-0 flex justify-center gap-1.5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-4 inset-x-0 flex justify-center gap-1.5"
+            >
               {lightbox.images.map((src, i) => (
                 <span
                   key={`${src}-${i}`}

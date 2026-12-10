@@ -151,23 +151,27 @@ export function TweetCard({
   const [expanded, setExpanded] = useState(false);
 
   const openModal = () => setExpanded(true);
+  const closeModal = useCallback(() => setExpanded(false), []);
 
   return (
     <>
       <article
         onClick={openModal}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            openModal();
-          }
-        }}
         className={`surface rounded-lg p-3.5 space-y-2.5 cursor-pointer flex flex-col ${className}`}
       >
         <div className="flex shrink-0 items-center justify-between gap-2 text-[11px] text-[#7d8590]">
-          <span className="font-medium text-[#c9d1d9] font-sans">{accountName}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openModal();
+            }}
+            aria-haspopup="dialog"
+            aria-expanded={expanded}
+            className="min-w-0 truncate text-left font-medium text-[#c9d1d9] font-sans hover:text-white transition cursor-pointer"
+          >
+            {accountName}
+          </button>
           <span
             dir="ltr"
             className="num"
@@ -254,7 +258,7 @@ export function TweetCard({
           url={tweet.url}
           lang={lang}
           onOpenImage={onOpenImage}
-          onClose={() => setExpanded(false)}
+          onClose={closeModal}
         />
       )}
     </>
@@ -278,6 +282,16 @@ function TweetModal({
   onOpenImage?: (images: string[], index: number) => void;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
@@ -321,7 +335,13 @@ function TweetModal({
                 <button
                   key={`${src}-${i}`}
                   type="button"
-                  onClick={() => onOpenImage?.(imageUrls, i)}
+                  onClick={() => {
+                    if (!onOpenImage) return;
+                    // Hand off to the app-level lightbox and close this modal so only
+                    // one overlay (and its focus trap) is active at a time.
+                    onOpenImage(imageUrls, i);
+                    onClose();
+                  }}
                   className="block w-full overflow-hidden rounded border border-[#242933] bg-[#0c1016] cursor-zoom-in"
                 >
                   <img
