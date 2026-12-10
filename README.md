@@ -15,7 +15,7 @@ Open `http://localhost:5173`. Both `npm run dev` and `npm run preview` automatic
 
 ## Live camera streams
 
-The cameras on the Weather tab come from [`src/data/streams.json`](src/data/streams.json). To add a camera, add an entry and push to `main`. Cameras for the island picked in the Weather tab are listed first: an exact `name` match comes first, then the same `atoll`.
+The cameras in the Weather section come from [`src/data/streams.json`](src/data/streams.json). To add a camera, add an entry and push to `main`. Cameras for the island picked in the Weather section are listed first: an exact `name` match comes first, then the same `atoll`.
 
 ```jsonc
 {
@@ -46,7 +46,8 @@ This project is pre-configured for GitHub Pages (both project subpaths like `htt
 
 - `vite.config.ts` uses `base: './'` for relative asset paths.
 - Faruma `.woff2` fonts are bundled via `src/assets/fonts/` so font URLs stay relative under subpaths.
-- Hash navigation (`#overview`, `#weather`, `#news`, `#hotlines`) works without server-side rewrites.
+- Overview, Weather, Services and News are one scrolling page; section links (`#weather`, `#services`, `#news`, and the older `#islands`, `#newswire`, `#resources`, `#hotlines`) scroll to their section without server-side rewrites.
+- The full-screen camera wall is its own page at `live/` (a second Vite entry, `live/index.html`), so `/live` works as a plain link.
 - `public/.nojekyll` prevents Jekyll from skipping assets.
 - `.github/workflows/deploy.yml` builds and publishes `./dist` automatically on push to `main`.
 

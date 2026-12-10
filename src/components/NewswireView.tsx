@@ -382,17 +382,18 @@ function subTabClass(active: boolean): string {
 interface NewswireViewProps {
   sources: SourceStatus[];
   lang: LangMode;
-  initialSubTab?: 'news' | 'tweets';
+  /** Switch to this sub-tab; a new object each time so the same one can be asked for again */
+  subTabRequest?: { subTab: 'news' | 'tweets' } | null;
   onOpenImage: (images: string[], index: number) => void;
 }
 
 export function NewswireView({
   sources,
   lang,
-  initialSubTab = 'news',
+  subTabRequest,
   onOpenImage,
 }: NewswireViewProps) {
-  const [subTab, setSubTab] = useState<'news' | 'tweets'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'news' | 'tweets'>(subTabRequest?.subTab ?? 'news');
   const [query, setQuery] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [sourceFilter, setSourceFilter] = useState<string>('');
@@ -411,8 +412,8 @@ export function NewswireView({
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setSubTab(initialSubTab);
-  }, [initialSubTab]);
+    if (subTabRequest) setSubTab(subTabRequest.subTab);
+  }, [subTabRequest]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebouncedQ(query.trim()), 300);

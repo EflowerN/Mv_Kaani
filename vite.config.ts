@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -7,6 +8,15 @@ const API_TARGET = 'https://toxiq.xyz/app/holhi-roalhi/api';
 
 export default defineConfig({
   base: './',
+  build: {
+    rolldownOptions: {
+      // The camera wall is its own page at live/, so it works as a plain link on GitHub Pages
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        live: fileURLToPath(new URL('./live/index.html', import.meta.url)),
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -132,6 +142,19 @@ export default defineConfig({
         ],
       },
     }),
+    {
+      // The PWA plugin writes the same "./manifest.webmanifest" link into every page; from
+      // live/ that has to reach one level up
+      name: 'live-page-manifest',
+      enforce: 'post',
+      transformIndexHtml: {
+        order: 'post',
+        handler: (html, ctx) =>
+          ctx.path.startsWith('/live/')
+            ? html.replace('href="./manifest.webmanifest"', 'href="../manifest.webmanifest"')
+            : html,
+      },
+    },
   ],
   server: {
     port: 5173,

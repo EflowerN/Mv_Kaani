@@ -3,6 +3,7 @@ import { StationWindGlyph } from './StationWindGlyph';
 import type { StationWind } from '../utils/stationWind';
 import type { KaaniPoint, KaaniStorm, KaaniTrackPoint, SpeedUnit } from '../types/api';
 import { formatSpeed, speedUnitLabel } from '../utils/format';
+import { distanceTarget } from '../utils/stations';
 import { estimateNowPosition, mvtDayProgress } from '../utils/stormClock';
 
 interface FallbackTrackSvgProps {
@@ -23,8 +24,6 @@ const MIN_LON = 70.6;
 const MAX_LON = 84.4;
 const MIN_LAT = -2.2;
 const MAX_LAT = 8.4;
-const MALE_LAT = 4.175;
-const MALE_LON = 73.509;
 
 function project(lat: number, lon: number): [number, number] {
   const x = ((lon - MIN_LON) / (MAX_LON - MIN_LON)) * SVG_W;
@@ -103,6 +102,7 @@ export function FallbackTrackSvg({
   );
 
   const activeTrackPoint = track.find((pt) => pt.day === activeDay) ?? track[0] ?? null;
+  const sightlineTo = distanceTarget(points, activeStationName);
   const peakDays = new Set(storm?.peak ?? []);
   const todayDay = mvtDayProgress(now).day;
   const nowPos = estimateNowPosition(track, now);
@@ -244,8 +244,8 @@ export function FallbackTrackSvg({
           <line
             x1={project(activeTrackPoint.lat, activeTrackPoint.lon)[0]}
             y1={project(activeTrackPoint.lat, activeTrackPoint.lon)[1]}
-            x2={project(MALE_LAT, MALE_LON)[0]}
-            y2={project(MALE_LAT, MALE_LON)[1]}
+            x2={project(sightlineTo.lat, sightlineTo.lon)[0]}
+            y2={project(sightlineTo.lat, sightlineTo.lon)[1]}
             stroke="rgba(226, 232, 240, 0.65)"
             strokeWidth={1.3}
             strokeDasharray="3 4"

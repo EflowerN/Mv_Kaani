@@ -8,6 +8,7 @@ import {
   Play,
   Video,
   VideoOff,
+  X,
 } from 'lucide-react';
 import type HlsPlayer from 'hls.js';
 import type { LangMode } from '../types/api';
@@ -18,7 +19,9 @@ import {
   supportsLowData,
   type LiveStream,
 } from '../data/streams';
+import { atollAt } from '../utils/atollMap';
 import { t } from '../utils/i18n';
+import { useUserLocation } from '../utils/location';
 
 // Snapshots are ~100 KB each, so only refresh while the tile is on screen and not playing live
 const SNAPSHOT_REFRESH_MS = 10_000;
@@ -531,6 +534,10 @@ function LowDataSwitch({
   );
 }
 
+// The full-screen wall has its own page (live/index.html). BASE_URL is relative in builds, so
+// this works under the GitHub Pages project subpath too
+export const LIVE_PAGE_URL = `${import.meta.env.BASE_URL}live/`;
+
 // Height of the wall's top bar, taken out of the grid's share of the screen
 const WALL_BAR_PX = 44;
 // Space between wall tiles and around the edge of the wall
@@ -551,18 +558,96 @@ function wallLayout(count: number, width: number, height: number) {
   return best;
 }
 
+function StreamCard({
+  stream,
+  lang,
+  active,
+  lowData,
+  wallSize,
+}: {
+  stream: LiveStream;
+  lang: LangMode;
+  active: boolean;
+  lowData: boolean;
+  /** Set on the wall: a fixed-size tile with the caption over the picture */
+  wallSize?: { w: number; h: number };
+}) {
+  const isDv = lang === 'dv';
+  const wall = Boolean(wallSize);
+  const name = displayName(stream, isDv);
+  const label = stream.label ? pick(stream.label, stream.label_dv, isDv) : null;
+  return (
+    <div
+      className={
+        wall
+          ? 'relative shrink-0 overflow-hidden bg-black'
+          : 'overflow-hidden rounded-md border border-[#242933] bg-[#0c1016]'
+      }
+      style={wallSize ? { width: wallSize.w, height: wallSize.h } : undefined}
+    >
+      <div className={wall ? 'absolute inset-0 bg-black' : 'relative aspect-video bg-black'}>
+        {lowData && !supportsLowData(stream) ? (
+          <LowDataUnsupported lang={lang} />
+        ) : lowData && stream.kind !== 'hls' && stream.kind !== 'link' ? (
+          <HlsTile stream={stream} lang={lang} active={active} lowData />
+        ) : stream.kind === 'youtube' ? (
+          <YouTubeTile stream={stream} active={active} />
+        ) : stream.kind === 'twitch' || stream.kind === 'embed' ? (
+          <EmbedTile stream={stream} active={active} />
+        ) : stream.kind === 'hls' ? (
+          <HlsTile
+            stream={stream}
+            lang={lang}
+            active={active}
+            lowData={lowData}
+            controls={!wall}
+          />
+        ) : (
+          <LinkTile stream={stream} lang={lang} />
+        )}
+      </div>
+      {/* On the wall the caption sits along the bottom: CCTV feeds burn their own date,
+          time and location into the top of the picture */}
+      <div
+        className={
+          wall
+            ? 'pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent px-2.5 pt-4 pb-1.5'
+            : 'flex items-center justify-between gap-2 px-3 py-2'
+        }
+      >
+        <div className="min-w-0">
+          <div
+            className={`truncate ${
+              isDv && stream.name_dv
+                ? 'font-dv text-sm text-[#f1f3f5]'
+                : 'text-xs font-semibold text-[#f1f3f5]'
+            }`}
+          >
+            {name}
+          </div>
+          {/* Wall cells can be small, so the caption there is just the name */}
+          {label && !wall && (
+            <div
+              className={`truncate text-[#7d8590] ${label.dv ? 'font-dv text-xs' : 'text-[11px]'}`}
+              dir={label.dv ? 'rtl' : 'ltr'}
+            >
+              {label.text}
+            </div>
+          )}
+        </div>
+        <span className="pointer-events-auto">
+          <SourceCredit source={stream.source} isDv={isDv} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsSectionProps) {
   const isDv = lang === 'dv';
   // Streams autoplay muted and pause whenever the page is hidden or loses focus
   const active = usePageActive();
   const [lowData, setLowData] = useState(readLowData);
-  // Full-screen "multiplexer" wall. The same tiles restyle in place, so nothing reloads on switch
-  const [wall, setWall] = useState(false);
-  const wallRef = useRef<HTMLDivElement | null>(null);
-  const [viewport, setViewport] = useState(() => ({
-    w: window.innerWidth,
-    h: window.innerHeight,
-  }));
 
   const toggleLowData = () => {
     setLowData((prev) => {
@@ -575,41 +660,6 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
     });
   };
 
-  const enterWall = () => {
-    setWall(true);
-    // iPhone Safari has no element fullscreen; the fixed overlay alone covers the screen there
-    wallRef.current?.requestFullscreen?.().catch(() => {});
-  };
-
-  const exitWall = () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    setWall(false);
-  };
-
-  useEffect(() => {
-    if (!wall) return;
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    // Leaving browser fullscreen (Esc, back gesture) also closes the wall
-    const onFullscreenChange = () => {
-      if (!document.fullscreenElement) setWall(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setWall(false);
-    };
-    onResize();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('resize', onResize);
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('resize', onResize);
-      document.removeEventListener('fullscreenchange', onFullscreenChange);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [wall]);
-
   const streams = useMemo(() => {
     // Weather tab labels carry the atoll prefix ("K. Malé")
     const island = normalize(islandName?.replace(/^[^.\s]+\.\s*/, ''));
@@ -621,12 +671,6 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
 
   if (!streams.length) return null;
 
-  const layout = wallLayout(
-    streams.length,
-    viewport.w - WALL_GAP_PX * 2,
-    viewport.h - WALL_BAR_PX - WALL_GAP_PX,
-  );
-
   return (
     <section className="surface rounded-lg p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -635,142 +679,157 @@ export function LiveStreamsSection({ lang, islandName, atollCode }: LiveStreamsS
           {t(lang, 'liveCameras')}
         </h3>
         <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={enterWall}
+          <a
+            href={LIVE_PAGE_URL}
             title={t(lang, 'fullscreen')}
             aria-label={t(lang, 'fullscreen')}
-            className="inline-flex items-center gap-1.5 text-[#c9d1d9] hover:text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-[#c9d1d9] hover:text-white transition"
           >
             <Maximize2 className="h-4 w-4" />
             <span className={`hidden sm:inline ${isDv ? 'font-dv text-xs' : 'text-[11px]'}`}>
               {t(lang, 'fullscreen')}
             </span>
-          </button>
+          </a>
           <LowDataSwitch lang={lang} on={lowData} onToggle={toggleLowData} />
         </div>
       </div>
 
-      <div
-        ref={wallRef}
-        className={wall ? 'fixed inset-0 z-[60] flex flex-col bg-black' : ''}
-      >
-        {wall && (
-          <div
-            className="flex shrink-0 items-center justify-between gap-3 px-3"
-            style={{ height: WALL_BAR_PX }}
-          >
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#f1f3f5]">
-              <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
-              {t(lang, 'liveCameras')}
-            </span>
-            <button
-              type="button"
-              onClick={exitWall}
-              title={t(lang, 'exitFullscreen')}
-              aria-label={t(lang, 'exitFullscreen')}
-              className="rounded p-1 text-[#c9d1d9] hover:bg-white/10 hover:text-white transition cursor-pointer"
-            >
-              <Minimize2 className="h-4 w-4" />
-            </button>
-          </div>
-        )}
-        {/* Wall: fixed-size 16:9 tiles wrapped and centred, so a short last row sits in the middle */}
-        <div
-          className={
-            wall
-              ? 'flex min-h-0 flex-1 flex-wrap content-center justify-center'
-              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'
-          }
-          style={
-            wall
-              ? {
-                  gap: WALL_GAP_PX,
-                  paddingBottom: WALL_GAP_PX,
-                  // Exactly `cols` tiles wide, so a wide screen can't squeeze extra tiles into a row
-                  width: layout.cols * layout.tileW + (layout.cols - 1) * WALL_GAP_PX,
-                  alignSelf: 'center',
-                }
-              : undefined
-          }
-        >
-          {streams.map((stream) => {
-            // The wall is a dedicated monitor view: always full video, never paused for focus
-            const tileLowData = lowData && !wall;
-            const tileActive = active || wall;
-            const name = displayName(stream, isDv);
-            const label = stream.label ? pick(stream.label, stream.label_dv, isDv) : null;
-            return (
-              <div
-                key={stream.id}
-                className={
-                  wall
-                    ? 'relative shrink-0 overflow-hidden bg-black'
-                    : 'overflow-hidden rounded-md border border-[#242933] bg-[#0c1016]'
-                }
-                style={wall ? { width: layout.tileW, height: layout.tileH } : undefined}
-              >
-                <div className={wall ? 'absolute inset-0 bg-black' : 'relative aspect-video bg-black'}>
-                  {tileLowData && !supportsLowData(stream) ? (
-                    <LowDataUnsupported lang={lang} />
-                  ) : tileLowData && stream.kind !== 'hls' && stream.kind !== 'link' ? (
-                    <HlsTile stream={stream} lang={lang} active={tileActive} lowData />
-                  ) : stream.kind === 'youtube' ? (
-                    <YouTubeTile stream={stream} active={tileActive} />
-                  ) : stream.kind === 'twitch' || stream.kind === 'embed' ? (
-                    <EmbedTile stream={stream} active={tileActive} />
-                  ) : stream.kind === 'hls' ? (
-                    <HlsTile
-                      stream={stream}
-                      lang={lang}
-                      active={tileActive}
-                      lowData={tileLowData}
-                      controls={!wall}
-                    />
-                  ) : (
-                    <LinkTile stream={stream} lang={lang} />
-                  )}
-                </div>
-                {/* On the wall the caption sits along the bottom: CCTV feeds burn their own date,
-                    time and location into the top of the picture */}
-                <div
-                  className={
-                    wall
-                      ? 'pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/70 to-transparent px-2.5 pt-4 pb-1.5'
-                      : 'flex items-center justify-between gap-2 px-3 py-2'
-                  }
-                >
-                  <div className="min-w-0">
-                    <div
-                      className={`truncate ${
-                        isDv && stream.name_dv
-                          ? 'font-dv text-sm text-[#f1f3f5]'
-                          : 'text-xs font-semibold text-[#f1f3f5]'
-                      }`}
-                    >
-                      {name}
-                    </div>
-                    {/* Wall cells can be small, so the caption there is just the name */}
-                    {label && !wall && (
-                      <div
-                        className={`truncate text-[#7d8590] ${
-                          label.dv ? 'font-dv text-xs' : 'text-[11px]'
-                        }`}
-                        dir={label.dv ? 'rtl' : 'ltr'}
-                      >
-                        {label.text}
-                      </div>
-                    )}
-                  </div>
-                  <span className="pointer-events-auto">
-                    <SourceCredit source={stream.source} isDv={isDv} />
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {streams.map((stream) => (
+          <StreamCard
+            key={stream.id}
+            stream={stream}
+            lang={lang}
+            active={active}
+            lowData={lowData}
+          />
+        ))}
       </div>
     </section>
+  );
+}
+
+// Back to the cameras on the main page. When we came from there, going back in history keeps
+// its scroll position instead of reloading it
+function exitWall(appUrl: string) {
+  const app = new URL(appUrl, location.href);
+  let cameFromApp = false;
+  try {
+    const from = new URL(document.referrer);
+    cameFromApp = from.origin === app.origin && from.pathname === app.pathname;
+  } catch {
+    // no referrer (opened directly or from a bookmark)
+  }
+  if (cameFromApp && history.length > 1) history.back();
+  else location.href = appUrl;
+}
+
+/** Full-screen "multiplexer" wall: every camera at once, always live, never paused for focus */
+export function LiveCameraWall({ lang, appUrl }: { lang: LangMode; appUrl: string }) {
+  const [viewport, setViewport] = useState(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  // iPhone Safari has no element fullscreen; the page alone already covers the screen there
+  const canFullscreen = typeof document.documentElement.requestFullscreen === 'function';
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  // The wall never asks, but a reader who already shared their location gets their atoll's
+  // cameras first
+  const { location } = useUserLocation();
+  const streams = useMemo(() => {
+    const atoll = location ? normalize(atollAt(location)?.code) : '';
+    if (!atoll) return LIVE_STREAMS;
+    return [...LIVE_STREAMS].sort(
+      (a, b) => Number(normalize(b.atoll) === atoll) - Number(normalize(a.atoll) === atoll),
+    );
+  }, [location]);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    const onFullscreenChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    // Esc in browser fullscreen only leaves fullscreen and never reaches the page
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitWall(appUrl);
+    };
+    window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [appUrl]);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen().catch(() => {});
+  };
+
+  const layout = wallLayout(
+    streams.length,
+    viewport.w - WALL_GAP_PX * 2,
+    viewport.h - WALL_BAR_PX - WALL_GAP_PX,
+  );
+
+  return (
+    <div className="fixed inset-0 flex flex-col bg-black">
+      <div
+        className="flex shrink-0 items-center justify-between gap-3 px-3"
+        style={{ height: WALL_BAR_PX }}
+      >
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#f1f3f5]">
+          <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />
+          {t(lang, 'liveCameras')}
+        </span>
+        <div className="flex items-center gap-1">
+          {canFullscreen && (
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={t(lang, fullscreen ? 'exitFullscreen' : 'fullscreen')}
+              aria-label={t(lang, fullscreen ? 'exitFullscreen' : 'fullscreen')}
+              className="rounded p-1 text-[#c9d1d9] hover:bg-white/10 hover:text-white transition cursor-pointer"
+            >
+              {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+          )}
+          <a
+            href={appUrl}
+            onClick={(e) => {
+              e.preventDefault();
+              exitWall(appUrl);
+            }}
+            title={t(lang, 'close')}
+            aria-label={t(lang, 'close')}
+            className="rounded p-1 text-[#c9d1d9] hover:bg-white/10 hover:text-white transition"
+          >
+            <X className="h-4 w-4" />
+          </a>
+        </div>
+      </div>
+      {/* Fixed-size 16:9 tiles wrapped and centred, so a short last row sits in the middle */}
+      <div
+        className="flex min-h-0 flex-1 flex-wrap content-center justify-center"
+        style={{
+          gap: WALL_GAP_PX,
+          paddingBottom: WALL_GAP_PX,
+          // Exactly `cols` tiles wide, so a wide screen can't squeeze extra tiles into a row
+          width: layout.cols * layout.tileW + (layout.cols - 1) * WALL_GAP_PX,
+          alignSelf: 'center',
+        }}
+      >
+        {streams.map((stream) => (
+          <StreamCard
+            key={stream.id}
+            stream={stream}
+            lang={lang}
+            active
+            lowData={false}
+            wallSize={{ w: layout.tileW, h: layout.tileH }}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
